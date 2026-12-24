@@ -3,8 +3,7 @@
 <plist version="1.0"><dict>
 <key>CFBundleName</key><string>Groat</string><key>CFBundleDisplayName</key><string>Groat</string><key>CFBundleIdentifier</key><string>io.jaypr.groat</string>
 <key>CFBundleExecutable</key><string>Groat</string><key>CFBundleIconFile</key><string>AppIcon</string><key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>1.0.0</string><key>CFBundleVersion</key><string>1</string><key>GroatVersion</key><string>dev</string><key>LSMinimumSystemVersion</key><string>15.0</string><key>LSArchitecturePriority</key><array><string>arm64</string></array>
+<key>CFBundleShortVersionString</key><string>1.0.0</string><key>CFBundleVersion</key><string>1</string><key>NSHumanReadableCopyright</key><string>Copyright © 2026 Jay Prajapati. All rights reserved.</string><key>GroatVersion</key><string>dev</string><key>LSMinimumSystemVersion</key><string>15.0</string><key>LSArchitecturePriority</key><array><string>arm64</string></array>
 <key>LSApplicationCategoryType</key><string>public.app-category.finance</string><key>NSHighResolutionCapable</key><true/><key>NSSupportsAutomaticTermination</key><false/><key>NSSupportsSuddenTermination</key><false/>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-<key>NSHumanReadableCopyright</key><string>Free for personal use. Not financial advice.</string>
 </dict></plist>

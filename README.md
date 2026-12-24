@@ -58,4 +58,4 @@ Run the same checks locally with `scripts/analyze.sh` and `scripts/version-test.
 
 Prices are fetched by each user's own Mac from Yahoo Finance's unofficial feeds and public exchange APIs, under each source's terms. That suits personal use, not a commercial product.
 
-The code is MIT. Bundled parts keep their own licences, in `Licenses/`: QuantConnect LEAN (Apache-2.0), Ollama, .NET, Kronos, FinanceDatabase (all MIT). Formulas follow Microsoft Qlib and smart-money-concepts (both MIT). Not connected with Bloomberg L.P.
+Copyright (c) 2026 Jay Prajapati. Groat is source available, not open source: under the [PolyForm Strict License with extra permissions](LICENSE), you may use it for noncommercial purposes and make separate extensions for it, but not change it or share copies. Bundled parts keep their own licences, in `Licenses/`: QuantConnect LEAN (Apache-2.0), Ollama, .NET, Kronos, FinanceDatabase (all MIT). Formulas follow Microsoft Qlib and smart-money-concepts (both MIT). Not connected with Bloomberg L.P.
