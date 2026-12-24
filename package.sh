@@ -7,13 +7,16 @@
 # NOTARY_PROFILE a profile made with: xcrun notarytool store-credentials
 set -euo pipefail
 cd "$(dirname "$0")"
+trap 'echo "package.sh stopped at line $LINENO: $BASH_COMMAND" >&2' ERR
+# Runs a command and shows what it said only if it failed.
+quietly() { local said; said="$("$@" 2>&1)" || { echo "$said" >&2; return 1; }; }
 version="${APP_VERSION:-$(tr -d '[:space:]' < VERSION)-dev}"; id="${SIGN_ID:--}"
 app=dist/Groat.app; res="$app/Contents/Resources"; plist="$app/Contents/Info.plist"
 [ -x build/ai/ollama ] && [ -x build/engine/groat-engine ] || { echo "Missing helpers: run Packaging/helpers.sh first"; exit 1; }
 ./build.sh Groat
 
 rm -rf dist; mkdir -p "$app/Contents/MacOS" "$res/Licenses"
-cp .build/release/Groat "$app/Contents/MacOS/"; strip -x "$app/Contents/MacOS/Groat" 2> /dev/null
+cp .build/release/Groat "$app/Contents/MacOS/"; quietly strip -x "$app/Contents/MacOS/Groat"
 cp Packaging/Info.plist "$plist"
 plutil -replace CFBundleShortVersionString -string "${version%%-*}" "$plist"
 plutil -replace CFBundleVersion -string "${BUILD_NUMBER:-0}" "$plist"
@@ -29,9 +32,9 @@ if grep -rlaF "$PWD" "$app" || { [ -z "${CI:-}" ] && grep -rlaF --exclude-dir=ai
 opts=(--force --sign "$id" --entitlements Packaging/entitlements.plist); [ "$id" = - ] || opts+=(--options runtime --timestamp)
 xattr -cr "$app"; signed=0
 while IFS= read -r -d '' f; do
-  if [[ "$(file -b "$f")" == *Mach-O* ]]; then codesign "${opts[@]}" "$f" 2> /dev/null; signed=$((signed + 1)); fi
+  if [[ "$(file -b "$f")" == *Mach-O* ]]; then quietly codesign "${opts[@]}" "$f"; signed=$((signed + 1)); fi
 done < <(find "$res" -type f \( -name '*.dylib' -o -name '*.so' -o -perm +111 \) -print0)
-codesign "${opts[@]}" "$app" 2> /dev/null; codesign --verify --deep --strict "$app"; echo "Groat $version: signed the app and $signed bundled files"
+quietly codesign "${opts[@]}" "$app"; codesign --verify --deep --strict "$app"; echo "Groat $version: signed the app and $signed bundled files"
 [ "${1:-}" != app ] || exit 0
 
 dmg="dist/Groat-$version.dmg"; stage=dist/stage; mkdir "$stage"
