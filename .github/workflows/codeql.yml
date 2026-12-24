@@ -1,4 +1,5 @@
-# Security analysis. Findings appear under the repository's Security tab.
+# Security analysis: the C# backtest engine and the workflows on every push, and Swift once a week or on request.
+# Findings appear under the repository's Security tab.
 name: CodeQL
 
 on:
@@ -6,12 +7,13 @@ on:
     branches: ["**"]
   schedule:
     - cron: "17 5 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: codeql-${{ github.ref }}
+  group: codeql-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -25,9 +27,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Swift needs one of GitHub's scarce Macs, so it is scanned on main and weekly rather than on every branch.
+        # Swift takes 15 minutes on one of GitHub's scarce Macs, which releases also need, so pushes skip it.
         include: >-
-          ${{ fromJSON(github.ref == 'refs/heads/main'
+          ${{ fromJSON(github.event_name != 'push'
           && '[{"language":"swift","os":"macos-26","mode":"manual"},{"language":"csharp","os":"ubuntu-24.04","mode":"none"},{"language":"actions","os":"ubuntu-24.04","mode":"none"}]'
           || '[{"language":"csharp","os":"ubuntu-24.04","mode":"none"},{"language":"actions","os":"ubuntu-24.04","mode":"none"}]') }}
     steps:
