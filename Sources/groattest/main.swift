@@ -32,8 +32,17 @@ section("signals") {
     ok("hologram", r.hologram.trend == h["trend"] as? String && r.hologram.since == I(h["since"]) && zip(r.hologram.profiles, hp).allSatisfy { a, b in a.from == I(b["from"]) && a.to == I(b["to"]) && zip(a.bins, b["bins"] as! [Any]).allSatisfy { near($0, D($1), 2e-3) } })
     let sc = o["score"] as! [[String: Any]]; ok("scores", r.scores.count == sc.count && zip(r.scores, sc).allSatisfy { $0.score == I($1["score"]) && $0.side == I($1["side"]) && $0.why == $1["why"] as! [String] })
     let rt = J("rates")["rates"] as! [[String: Any]], mine = Signals.hitRates(btc); ok("2-year hit rates", zip(mine, rt).allSatisfy { $0.wins == I($1["win"]) && $0.losses == I($1["loss"]) && $0.neither == I($1["neither"]) }, mine.map { "\($0.wins)/\($0.count)" }.joined(separator: " "))
-    // Three wildly different forming candles must not change a thing.
-    let m5 = rows(i["5m"]), now = Double(m5.last!.t + 300); ok("no repaint", Set([0.8, 1, 1.25].map { k in (m5 + [Candle(t: m5.last!.t + 300, o: m5.last!.c, h: m5.last!.c * max(k, 1), l: m5.last!.c * min(k, 1), c: m5.last!.c * k, v: 9)]).closed(step: 300, now: now).count }) == [m5.count])
+    // Nothing already shown may change as later candles arrive: run on ever longer histories and compare.
+    let long = Array(btc.prefix(1500)), whole = Signals.confluence(long), wholeWaves = Signals.waves(long).trades; var changed = 0, compared = 0
+    for n in stride(from: 700, to: 1500, by: 40) {
+        let part = Array(long.prefix(n)), k = Signals.confluence(part), w = Signals.waves(part).trades; compared += n
+        changed += (0..<n).filter { k.score[$0] != whole.score[$0] || k.side[$0] != whole.side[$0] || k.squeeze[$0] != whole.squeeze[$0] || k.div[$0] != whole.div[$0] }.count
+        changed += zip(w, wholeWaves).filter { $0.t != $1.t || $0.side != $1.side || $0.entry != $1.entry || $0.stop != $1.stop || $0.targets != $1.targets }.count
+    }
+    ok("signals never change later", changed == 0 && compared > 20000, "\(changed) changed of \(compared) candles compared")
+    // And a candle that is still forming, however wild, must not reach them.
+    let m5 = rows(i["5m"]), now = Double(m5.last!.t + 300), exact = { () -> JSONEncoder in let e = JSONEncoder(); e.outputFormatting = .sortedKeys; return e }(), plain = try! exact.encode(r)
+    ok("a forming candle is ignored", [0.8, 1.25].allSatisfy { k in let c = m5.last!.c, wild = Candle(t: m5.last!.t + 300, o: c, h: c * max(k, 1), l: c * min(k, 1), c: c * k, v: 9); let x = Signals.build(m5: (m5 + [wild]).closed(step: 300, now: now), h1: rows(i["1h"]), d1: rows(i["1d"]))!; return try! exact.encode(x) == plain })
 }
 section("trend") {
     for s in ["NVDA", "BTC-USD"] {
@@ -42,6 +51,7 @@ section("trend") {
         let r = Trend.test(d, symbol: s)!; var bad = 0, worst = 0.0, by: [Trend.Setting: Double] = [:]; r.cells.forEach { by[$0.setting] = $0.total }
         for z in t["heat"] as! [[String: Any]] { for row in z["rows"] as! [[Any]] { for (k, v) in (row[1] as! [Any]).enumerated() { let x = by[Trend.Setting(window: I(row[0])!, stop: D(z["stop"]), target: Trend.targets[k])]!; let e = abs(x - D(v)); worst = max(worst, e); if e > 1e-6 { bad += 1 } } } }
         ok("\(s) 240 backtests vs vectorbt", bad == 0, "different: \(bad), worst gap \(worst)")
+        ok("\(s) refuses less than 5 years", Trend.test(Array(d.suffix(1000)), symbol: s) == nil)
         ok("\(s) unseen record", near(r.unseen, D(t["unseen"]), 1e-6) && near(r.unseenHold, D(t["unseen_hold"]), 1e-6), "\(r.unseen) vs \(D(t["unseen"])); hold \(r.unseenHold) vs \(D(t["unseen_hold"]))")
     }
 }
@@ -74,10 +84,18 @@ section("flow") { let done = DispatchSemaphore(value: 0)
         st.alert("x", "A", "a", key: "k"); st.alert("x", "A", "a", key: "k"); ok("no duplicate alerts", kinds().filter { $0 == "A" }.count == 1)
         let h = 3600, now = Int(Date().timeIntervalSince1970) / h * h; var v = Dictionary(uniqueKeysWithValues: (1..<80).map { (now - $0 * h, [100.0, 110.0]) }); let oi = Dictionary(uniqueKeysWithValues: (0..<80).map { (now - $0 * h, [0, 1000 + Double($0 % 2) * 5, 1e6]) }); v[now - h] = [100, 1000]; v[now] = [0, 1e9]; let s = Flow.score(v, oi); ok("flow score ignores the forming hour", s.last!.t == now - h && s.last!.score == 2 && s.last!.side == .long)
         done.signal() }; done.wait() }
+section("bad data") {
+    ok("huge numbers are refused", JSON(NSNumber(value: 1e30)).int == nil && JSON("1e300").double == nil && JSON("12.5").double == 12.5 && JSON(NSNumber(value: 1_798_084_800_000)).int == 1_798_084_800_000)
+    func c(_ l: Double, _ h: Double) -> Candle { Candle(t: 0, o: l, h: h, l: l, c: h, v: 1) }; ok("impossible candles are refused", c(10, 11).sane && !c(11, 10).sane && !c(-1, 1).sane && !c(1, 1e12).sane)
+    ok("other currencies are named", Fmt.money(3.81e12, "TWD") == "TWD 3.81T" && Fmt.money(-2e9, "EUR") == "EUR -2.0B" && Fmt.money(-2e9) == "-$2.0B" && Fmt.money(5e9, "USD") == "$5.0B" && Fmt.cash(327.35, "TWD") == "TWD 327.35")
+}
 section("research", researchTests)
 section("report checks") {
     func f(_ i: String, _ l: String, _ t: String) -> Fact { Fact(id: i, label: l, text: t, source: "", link: nil) }; let F = [f("F1", "Revenue, latest full year to 2026-01-31", "$215.9B"), f("F2", "Gross margin", "71.1%"), f("F3", "Price to earnings", "28.7"), f("F4", "Operating margin", "60.4% (DOWN from 62.4% the year before)"), f("F5", "Analysts expect revenue growth, this fiscal year", "19.4%")]
     let good: [(String, [String])] = [("Revenue reached $215.9 billion.", ["F1"]), ("Revenue was $216B with a 71% margin.", ["F1", "F2"]), ("It trades at 28.7 times earnings.", ["F3"]), ("Margins are high.", ["F2"]), ("Operating margin fell to 60.4%.", ["F4"]), ("Growth of 19.4% this fiscal year.", ["F5"])], bad: [(String, [String])] = [("Revenue reached $300B.", ["F1"]), ("Margin is 75.0%.", ["F2"]), ("Revenue was $215.9B.", ["F2"]), ("It is great.", []), ("Margin is 28.7%.", ["F3"]), ("Growth of 65% helps.", ["F1"]), ("Revenue was $215.9M.", ["F1"]), ("Operating margin expanded to 60.4%.", ["F4"]), ("Growth of 19.4% next fiscal year.", ["F5"])]
+    let G = F + [f("F6", "Revenue, latest full year to 2026-01-31", "$215.9B (UP from $130.5B the year before)"), f("F7", "50-day average price", "$140.10; the share price is ABOVE it"), f("F8", "RSI 14 (over 70 is hot, under 30 is weak)", "44"), f("F9", "Net income, year to 2026-01-31", "$120.1B (UP from $72.9B the year before)"), f("F10", "Revenue, latest full year to 2025-12-31", "TWD 3.81T (UP from TWD 2.89T the year before)"), f("F11", "Free cash flow, year to 2026-01-31", "$96.7B (DOWN from $98.0B the year before)"), f("F12", "Price change over 1 year", "DOWN 12.0%")]
+    for (t, i) in [("Operating margin fell to 60.4% even as revenue rose to $215.9B.", ["F4", "F6"]), ("Revenue rose to $215.9B in fiscal 2026.", ["F6"]), ("In the year to January 31, 2026 revenue reached $215.9B.", ["F6"]), ("The share price is above its 50-day average of $140.10.", ["F7"]), ("RSI 14 stands at 44, below 70.", ["F8"]), ("Revenue and net income both increased.", ["F6", "F9"]), ("Margins could fall further.", ["F6"]), ("Higher costs pushed operating margin lower to 60.4%.", ["F4"]), ("Revenue reached TWD 3.81T.", ["F10"]), ("Free cash flow slipped to $96.7B while net income climbed to $120.1B.", ["F11", "F9"]), ("The shares fell 12.0% over 1 year.", ["F12"]), ("It is a contract chipmaker with revenue of $215.9B.", ["F6"])] as [(String, [String])] { ok("keeps: \(t)", Reports.check(t, i, G) == nil, Reports.check(t, i, G) ?? "") }
+    for (t, i) in [("Operating margin surged to 60.4%.", ["F4"]), ("Operating margin jumped.", ["F4"]), ("Operating margin expanded to 60.4% as revenue reached $215.9B.", ["F4", "F6"]), ("Operating margin, at 60.4%, expanded.", ["F4", "F6"]), ("Net income slipped while revenue rose.", ["F9", "F6"]), ("The company runs 31 factories.", ["F6"]), ("It has 70 products.", ["F8"]), ("It opened 50 stores.", ["F7"]), ("Revenue tripled.", ["F6"]), ("Revenue reached $3.81T.", ["F10"]), ("The shares gained 12.0%.", ["F12"])] as [(String, [String])] { ok("cuts: \(t)", Reports.check(t, i, G) != nil) }
     for (t, i) in good { ok("keeps: \(t)", Reports.check(t, i, F) == nil, Reports.check(t, i, F) ?? "") }; for (t, i) in bad { ok("cuts: \(t)", Reports.check(t, i, F) != nil) }
 }
 if only == "report" { let a = Array(CommandLine.arguments.dropFirst(2)), m = ModelRef(.local, a.first ?? "gpt-oss:20b"); var R: [StockReport] = []

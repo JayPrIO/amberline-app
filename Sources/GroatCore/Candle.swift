@@ -4,6 +4,8 @@ import Foundation
 public struct Candle: Codable, Sendable, Equatable {
     public var t: Int, o, h, l, c, v: Double
     public init(t: Int, o: Double, h: Double, l: Double, c: Double, v: Double) { self.t = t; self.o = o; self.h = h; self.l = l; self.c = c; self.v = v }
+    /// False for a bar no market could have had, which a broken feed can still send.
+    public var sane: Bool { l > 0 && l <= h && h < l * 100 }
     public init?(row: [Double]) { guard row.count >= 6 else { return nil }; self.init(t: Int(row[0]), o: row[1], h: row[2], l: row[3], c: row[4], v: row[5]) }
 }
 

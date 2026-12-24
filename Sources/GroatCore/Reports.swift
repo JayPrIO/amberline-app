@@ -17,35 +17,100 @@ public enum Reports {
     public static func facts(_ s: String, contact: String?) async throws -> (name: String, facts: [Fact]) {
         let c = try await Research.company(s, contact: contact); guard let y = c.years.last else { throw FeedError("No financials were found for \(s)") }; let p = c.years.dropLast().last, pr = try? await Yahoo.shared.profile(s), nw = (try? await Yahoo.shared.headlines(s)) ?? []; var F: [Fact] = []
         func add(_ l: String, _ t: String, _ src: String, _ link: String?) { F.append(Fact(id: "F\(F.count + 1)", label: l, text: t, source: src, link: link)) }
-        let pc = { (x: Double) in Fmt.share(x) }, m = { (x: Double) in Fmt.money(x) }, q = "https://finance.yahoo.com/quote/\(s)", at = "year to \(y.end)", d = c.candles, k = d.map(\.c)
+        let pc = { (x: Double) in Fmt.share(x) }, m = { (x: Double) in Fmt.money(x, c.currency) }, price = { (x: Double) in Fmt.cash(x, c.priceCurrency) }, q = "https://finance.yahoo.com/quote/\(s)", at = "year to \(y.end)", d = c.candles, k = d.map(\.c)
         if let r = y.v["revenue"] { add("Revenue, latest full \(at)", m(r) + upDown(y, p, "revenue", m), c.source, y.link) }
-        for (key, l, f) in [("growth", "Actual revenue growth over the year before", pc), ("gross_m", "Gross margin", pc), ("op_m", "Operating margin", pc), ("net", "Net income", m), ("fcf", "Free cash flow", m), ("eps", "Diluted EPS", { "$" + Fmt.num($0) }), ("roe", "Return on equity", pc), ("cash", "Cash", m), ("debt", "Debt", m)] as [(String, String, (Double) -> String)] { if let v = y.v[key] { add("\(l), \(at)", f(v) + (key == "growth" ? "" : upDown(y, p, key, f)), ["growth", "gross_m", "op_m", "fcf", "roe"].contains(key) ? "calculated from \(c.source)" : c.source, y.link) } }
-        add("Share price", "$" + Fmt.num(c.price), "Yahoo", q); add("Below its 5-year high by", pc(-c.drop), "calculated from Yahoo", q)
+        for (key, l, f) in [("growth", "Actual revenue growth over the year before", pc), ("gross_m", "Gross margin", pc), ("op_m", "Operating margin", pc), ("net", "Net income", m), ("fcf", "Free cash flow", m), ("eps", "Diluted EPS", { Fmt.cash($0, c.currency) }), ("roe", "Return on equity", pc), ("cash", "Cash", m), ("debt", "Debt", m)] as [(String, String, (Double) -> String)] { if let v = y.v[key] { add("\(l), \(at)", f(v) + (key == "growth" ? "" : upDown(y, p, key, f)), ["growth", "gross_m", "op_m", "fcf", "roe"].contains(key) ? "calculated from \(c.source)" : c.source, y.link) } }
+        if let a = c.currency, let b = c.priceCurrency, a != b { add("Currencies", "The company's accounts are in \(a). The share price and price target are in \(b). They cannot be compared directly", c.source, y.link) }
+        add("Share price", price(c.price), "Yahoo", q); add("Below its 5-year high by", pc(-c.drop), "calculated from Yahoo", q)
         if d.count > 252 { let r = c.price / k[k.count - 253] - 1; add("Price change over 1 year", "\(r < 0 ? "DOWN" : "UP") \(pc(abs(r)))", "calculated from Yahoo", q) }
-        if let a = TA.sma(k, 50).last, let b = TA.sma(k, 200).last, a.isFinite, b.isFinite { add("50-day average price", "$\(Fmt.num(a)); the share price is \(c.price > a ? "ABOVE" : "BELOW") it", "calculated from Yahoo", q); add("200-day average price", "$\(Fmt.num(b)); the share price is \(c.price > b ? "ABOVE" : "BELOW") it", "calculated from Yahoo", q) }
+        if let a = TA.sma(k, 50).last, let b = TA.sma(k, 200).last, a.isFinite, b.isFinite { add("50-day average price", "\(price(a)); the share price is \(c.price > a ? "ABOVE" : "BELOW") it", "calculated from Yahoo", q); add("200-day average price", "\(price(b)); the share price is \(c.price > b ? "ABOVE" : "BELOW") it", "calculated from Yahoo", q) }
         if let r = TA.rsi(k, 14).last, r.isFinite { add("RSI 14 (over 70 is hot, under 30 is weak)", Fmt.num(r, 0), "calculated from Yahoo", q) }
         if let v = c.valuation.last { if let x = v.pe { add("Price to last full-year earnings", Fmt.num(x, 1), "calculated", q) }; if let x = v.evs { add("Enterprise value to sales", Fmt.num(x, 1), "calculated", q) } }
-        if let r = pr { if let x = r.forwardPE { add("Price to expected earnings", Fmt.num(x, 1), "Yahoo", q) }; if let x = r.target { add("Average analyst price target", "$" + Fmt.num(x), "Yahoo", q) }; if let x = r.analysts { add("Analysts covering it", "\(x)", "Yahoo", q) }; if let x = r.beta { add("Beta (1 moves with the market)", Fmt.num(x), "Yahoo", q) }; if let x = r.short { add("Share of its stock that outside investors have bet against (sold short)", pc(x), "Yahoo", q) }
+        if let r = pr { if let x = r.forwardPE { add("Price to expected earnings", Fmt.num(x, 1), "Yahoo", q) }; if let x = r.target { add("Average analyst price target", price(x), "Yahoo", q) }; if let x = r.analysts { add("Analysts covering it", "\(x)", "Yahoo", q) }; if let x = r.beta { add("Beta (1 moves with the market)", Fmt.num(x), "Yahoo", q) }; if let x = r.short { add("Share of its stock that outside investors have bet against (sold short)", pc(x), "Yahoo", q) }
             if let x = r.growth0 { add("Analysts expect revenue growth, this fiscal year", pc(x), "Yahoo analyst estimates", q + "/analysis") }; if let x = r.growth1 { add("Analysts expect revenue growth, next fiscal year", pc(x), "Yahoo analyst estimates", q + "/analysis") }; if !r.summary.isEmpty { add("What the company does", String(r.summary.prefix(1100)), "Yahoo company profile", q + "/profile") } }
         for n in nw { add("Headline, \(Day.string(Int(n.ts)))", n.title, n.source, n.link) }
         return (c.name, F) }
 
     // MARK: Checks
-    static let num = try! NSRegularExpression(pattern: #"(?<![\w.])\$?\d[\d,]*(?:\.\d+)?(?:\s?%|\s?(?:percent|T|B|M|trillion|billion|million)\b)?"#, options: .caseInsensitive)
-    static func numbers(_ s: String) -> [(raw: String, pct: Bool, v: Double, dec: Int)] { num.matches(in: s, range: NSRange(s.startIndex..., in: s)).compactMap { m in let raw = String(s[Range(m.range, in: s)!]), t = raw.lowercased().filter { !"$, ".contains($0) }, d = String(t.prefix { $0.isNumber || $0 == "." }).trimmingCharacters(in: CharacterSet(charactersIn: ".")), u = String(t.drop { $0.isNumber || $0 == "." }); guard let v = Double(d) else { return nil }
-        return (raw, u == "%" || u == "percent", v * (["t": 1e12, "trillion": 1e12, "b": 1e9, "billion": 1e9, "m": 1e6, "million": 1e6][u] ?? 1), d.split(separator: ".").count > 1 ? d.split(separator: ".")[1].count : 0) } }
+    struct Number { var raw: String, percent, dollars: Bool, value: Double, decimals: Int }
+    static let number = try! NSRegularExpression(pattern: #"(?<![\w.])\$?\d[\d,]*(?:\.\d+)?(?:\s?%|\s?(?:percent|T|B|M|trillion|billion|million)\b)?"#, options: .caseInsensitive)
+    static let scale = ["t": 1e12, "trillion": 1e12, "b": 1e9, "billion": 1e9, "m": 1e6, "million": 1e6]
+
+    static func numbers(_ s: String) -> [Number] {
+        number.matches(in: s, range: NSRange(s.startIndex..., in: s)).compactMap { m in
+            let raw = String(s[Range(m.range, in: s)!]).trimmingCharacters(in: CharacterSet(charactersIn: " ,"))
+            let plain = raw.lowercased().filter { !"$, ".contains($0) }
+            let digits = plain.prefix { $0.isNumber || $0 == "." }.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+            let unit = String(plain.drop { $0.isNumber || $0 == "." })
+            guard let v = Double(digits) else { return nil }
+            let parts = digits.split(separator: ".")
+            return Number(raw: raw, percent: unit == "%" || unit == "percent", dollars: raw.hasPrefix("$"), value: v * (scale[unit] ?? 1), decimals: parts.count > 1 ? parts[1].count : 0)
+        }
+    }
     static func has(_ t: String, _ p: String) -> Bool { t.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
+
+    /// Whether a number in a sentence is the one in a fact, allowing for rounding. Dollars only match dollars.
+    static func same(_ n: Number, _ q: Number) -> Bool {
+        guard n.percent == q.percent, !n.dollars || q.dollars else { return false }
+        if abs(n.value - q.value) < 1e-9 || (q.value != 0 && abs(n.value / q.value - 1) < 0.006) { return true }
+        let k = pow(10, Double(n.decimals)); return n.percent && abs((q.value * k).rounded() / k - n.value) < 1e-9
+    }
+    static let isoDate = #"\b\d{4}-\d{2}-\d{2}\b"#
+
+    /// Numbers that only name something, such as "50-day", "RSI 14" or the year of a date. They count in that phrase and nowhere else.
+    static func names(_ n: Number, in text: String, _ facts: [Fact]) -> Bool {
+        guard !n.percent, !n.dollars, n.decimals == 0 else { return false }
+        let all = facts.map { $0.label + " " + $0.text }.joined(separator: " "), d = n.raw
+        if n.value >= 1990, n.value <= 2100, all.range(of: "\\b\(d)-\\d{2}-\\d{2}", options: .regularExpression) != nil { return true }
+        if has(text, "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\\.? \(d)\\b"), has(all, "-0?\(d)\\b") { return true }
+        return ["\(d)[- ](?:day|week|month|year)", "rsi[ (]*\(d)\\b", "(?:over|above|under|below) \(d)\\b"].contains { has(text, "\\b" + $0) && has(all, "\\b" + $0) }
+    }
+
+    static let rising = #"\b(?:expand|improv|increas|grew|grow(?!th)|rose|rise|rising|higher|widen|climb|surg|jump|soar|gain|accelerat|strengthen|rebound)\w*|\bup\b(?! to\b)"#
+    static let falling = #"\b(?:contract(?:ed|ing|ion)|declin\w*|fell|fall\w*|decreas\w*|shrank|shrunk|shrink\w*|narrow(?:ed|ing|s)|drop\w*|lower\w*|weaken\w*|slip\w*|slid|slid(?:e|es|ing)|plung\w*|tumbl\w*|sank|sink\w*|dip(?:ped|s|ping)?|eased|easing|retreat\w*|erod\w*|compress\w*|deteriorat\w*|worsen\w*|reduc\w*|down)\b"#
+    /// Not a plain statement of what happened, so its direction is not checked.
+    static let unsure = #"\b(?:not|never|no|without|loss|losses|if|could|would|may|might|should|risk|risks|unless|slower|faster)\b|n't\b"#
+    static let joints = #",(?=\s)|[;:]|\b(?:while|whereas|but|although|though|despite|as|and|after|with)\b"#
+
+    static func direction(_ f: Fact) -> Int { has(f.text, #"\(UP from|^UP "#) ? 1 : has(f.text, #"\(DOWN from|^DOWN "#) ? -1 : 0 }
+    /// Whether part of a sentence is about this fact: it uses its number or its name.
+    static func about(_ f: Fact, _ part: String) -> Bool {
+        let own = numbers(f.text); if numbers(part).contains(where: { n in own.contains { same(n, $0) } }) { return true }
+        switch f.label.components(separatedBy: ",")[0].lowercased() {
+        case "revenue": return has(part, #"\b(?:revenues?|sales)\b(?! growth)"#)
+        case "diluted eps": return has(part, #"\beps\b|earnings per share"#)
+        case "cash": return has(part, #"(?<!free )\bcash\b(?! flow)"#)
+        case let name where ["gross margin", "operating margin", "net income", "free cash flow", "return on equity", "debt"].contains(name): return has(part, "\\b\(name)\\b")
+        default: return false }
+    }
+    /// True when a sentence says something rose that fell, or the reverse. Each part is judged by the fact it is about.
+    static func backwards(_ text: String, _ facts: [Fact]) -> Bool {
+        var subject = facts.count == 1 ? facts : []; let marked = text.replacingOccurrences(of: joints, with: "\u{1}", options: [.regularExpression, .caseInsensitive])
+        for part in marked.components(separatedBy: "\u{1}") {
+            let here = facts.filter { about($0, part) }; if !here.isEmpty { subject = here }
+            let up = has(part, rising), down = has(part, falling); guard up != down, !has(part, unsure) else { continue }
+            let went = Set(subject.map(direction)); if went == [up ? -1 : 1] { return true }
+        }
+        return false
+    }
+
     /// Special spaces and hyphens made ordinary, and fact ids taken out of the prose.
     static func tidy(_ s: String) -> String { var t = s.precomposedStringWithCompatibilityMapping.replacingOccurrences(of: "[\u{2010}\u{2011}]", with: "-", options: .regularExpression); let L = #"F\d+(?:\s*(?:,|and|&|;)\s*F\d+)*"#
         for (p, r) in [(#"(?i)\s*[\[(]\s*(?:(?:sources?|facts?|see)\s*:?\s*)?"# + L + #"\s*[\])]"#, ""), (#"(?i)\s*\b(?:sources?|facts?)\s*:?\s*"# + L, ""), (#"\s*\b"# + L, ""), (#"\s+([.,;])"#, "$1"), (#"\s+"#, " ")] { t = t.replacingOccurrences(of: p, with: r, options: .regularExpression) }; return t.trimmingCharacters(in: .whitespaces) }
     /// nil when fine, otherwise why the sentence goes.
     public static func check(_ text: String, _ ids: [String], _ F: [Fact], change: Bool = false) -> String? {
-        let C = F.filter { ids.contains($0.id) }; if C.isEmpty { return "It cites no source." }; let pool = C.flatMap { numbers($0.label + " " + $0.text) }
-        for n in numbers(text) { let ok = pool.contains { q in n.pct == q.pct && (abs(n.v - q.v) < 1e-9 || (q.v != 0 && abs(n.v / q.v - 1) < 0.006) || (n.pct && abs((q.v * pow(10, Double(n.dec))).rounded() / pow(10, Double(n.dec)) - n.v) < 1e-9)) }; if !ok { return "The number \(n.raw.trimmingCharacters(in: .whitespaces)) is not in its sources." } }
-        let est = C.map(\.label).filter { $0.contains("Analysts expect") }
-        if !est.isEmpty { if has(text, #"next (fiscal )?year"#), !est.contains(where: { $0.contains("next") }) { return "Its source is about this year, not next." }; if has(text, #"(this|current) (fiscal )?year"#), !est.contains(where: { $0.contains("this") }) { return "Its source is about next year, not this one." } }
-        let up = has(text, #"\b(expand|improv|increas|grew|grow|rose|rise|rising|higher|widen|climb)"#), dn = has(text, #"\b(contract|declin|fell|fall|decreas|shrank|shrink|narrow|drop|lower|weaken)"#)
-        if !change, C.count == 1, up != dn { if up && C[0].text.contains("DOWN") || dn && C[0].text.contains("UP") { return "It moved the other way." } }
+        let cited = F.filter { ids.contains($0.id) }; if cited.isEmpty { return "It cites no source." }
+        let pool = cited.flatMap { numbers($0.text.replacingOccurrences(of: isoDate, with: " ", options: .regularExpression)) }
+        var plain = text; for f in cited { for d in (f.label + " " + f.text).matches(of: #/\d{4}-\d{2}-\d{2}/#) { plain = plain.replacingOccurrences(of: String(d.output), with: " ") } }      // dates copied from the facts are fine
+        for n in numbers(plain) where !pool.contains(where: { same(n, $0) }) && !names(n, in: text, cited) {
+            return n.dollars && pool.contains { same(Number(raw: "", percent: false, dollars: false, value: n.value, decimals: n.decimals), $0) } ? "\(n.raw) is not in dollars in its sources." : "The number \(n.raw) is not in its sources." }
+        let multiple = #"\b(?:doubl|tripl|quadrupl|halv)(?:ed|ing)\b|\b(?:two|three|four|five|ten|\d+)-?fold\b"#
+        if !change, has(text, multiple), !has(text, unsure), !cited.contains(where: { has($0.text, multiple) }) { return "It works out a multiple that is not in its sources." }
+        let est = cited.map(\.label).filter { $0.contains("Analysts expect") }
+        if !est.isEmpty {
+            if has(text, #"next (fiscal )?year"#), !est.contains(where: { $0.contains("next") }) { return "Its source is about this year, not next." }
+            if has(text, #"(this|current) (fiscal )?year"#), !est.contains(where: { $0.contains("this") }) { return "Its source is about next year, not this one." } }
+        if !change, backwards(text, cited) { return "It moved the other way." }
         return nil }
 
     // MARK: The debate

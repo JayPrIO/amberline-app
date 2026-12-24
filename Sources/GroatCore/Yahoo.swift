@@ -44,7 +44,7 @@ public actor Yahoo {
         let (o, h, l, c, v) = (x["open"].array, x["high"].array, x["low"].array, x["close"].array, x["volume"].array), tz = r["meta"]["gmtoffset"].int ?? 0; var out: [Candle] = []
         for i in ts.indices { guard i < c.count, let t = ts[i].int, let C = c[i].double, let O = o[i].double, let H = h[i].double, let L = l[i].double else { continue }
             let k = adjusted && i < adj.count ? (adj[i].double ?? C) / C : 1, day = interval == "1d" ? (t + tz) / 86400 * 86400 : t      // daily bars are stamped with their exchange-local date
-            let b = Candle(t: day, o: O * k, h: H * k, l: L * k, c: C * k, v: v[i].double ?? 0); if out.last?.t == day { out[out.count - 1] = b } else { out.append(b) } }
+            let b = Candle(t: day, o: O * k, h: H * k, l: L * k, c: C * k, v: v[i].double ?? 0); guard b.sane else { continue }; if out.last?.t == day { out[out.count - 1] = b } else { out.append(b) } }
         guard !out.isEmpty else { throw FeedError("No prices found for \(s)") }
         return Chart(candles: out, splits: r["events"]["splits"].dict.values.compactMap { a in guard let t = a["date"].int, let n = a["numerator"].double, let d = a["denominator"].double, d > 0 else { return nil }; return (t, n / d) }.sorted { $0.t < $1.t }, currency: r["meta"]["currency"].string ?? "USD", tz: tz, name: r["meta"]["shortName"].string ?? s) }
 
@@ -61,8 +61,9 @@ public actor Yahoo {
         let types = (Self.items.values.map { "annual" + $0 } + codes.keys).joined(separator: ","), now = Int(Date().timeIntervalSince1970); var by: [String: Year] = [:]
         for r in try await Net.json("https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/\(s)", ["type": types, "period1": "\(now - 6 * 365 * 86400)", "period2": "\(now)"])["timeseries"]["result"].array {
             guard let ty = r["meta"]["type"][0].string, let k = codes[ty] ?? Self.items.first(where: { "annual" + $0.value == ty })?.key else { continue }
-            for x in r[ty].array { if let d = x["asOfDate"].string, let v = x["reportedValue"]["raw"].double ?? x["restatedValue"]["raw"].double { by[d, default: Year(end: d)].v[k] = k == "capex" ? abs(v) : v } } }
-        return by.values.filter { $0.v["revenue"] != nil && $0.v["net"] != nil }.sorted { $0.end < $1.end }.map { var y = $0; y.filed = Day.add(y.end, 60); return y } }
+            for x in r[ty].array { if let d = x["asOfDate"].string, let v = x["reportedValue"]["raw"].double ?? x["restatedValue"]["raw"].double { by[d, default: Year(end: d)].v[k] = k == "capex" ? abs(v) : v; if let c = x["currencyCode"].string { by[d]!.currency = c } } } }
+        let years = by.values.filter { $0.v["revenue"] != nil && $0.v["net"] != nil }.sorted { $0.end < $1.end }
+        return years.filter { $0.currency == years.last?.currency }.map { var y = $0; y.filed = Day.add(y.end, 60); return y } }      // a company that switched currency starts afresh
     public struct Profile: Sendable { public var summary: String, forwardPE, target, beta, short, growth0, growth1: Double?, analysts: Int? }
     public func profile(_ s: String) async throws -> Profile {
         let r = try await signed("https://query2.finance.yahoo.com/v10/finance/quoteSummary/\(s)", ["modules": "assetProfile,summaryDetail,financialData,defaultKeyStatistics,earningsTrend"])["quoteSummary"]["result"][0], g = { (p: String) in r["earningsTrend"]["trend"].array.first { $0["period"].string == p }?["revenueEstimate"]["growth"]["raw"].double }
@@ -77,10 +78,13 @@ public enum Day {
     public static func time(_ s: String) -> Int { Int(f.date(from: s)?.timeIntervalSince1970 ?? 0) }
     public static func add(_ s: String, _ d: Int) -> String { string(time(s) + d * 86400) }
     public static func newYork(_ d: Date = Date()) -> (day: String, weekday: Bool, minute: Int) { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "America/New_York")!; let p = c.dateComponents([.year, .month, .day, .hour, .minute, .weekday], from: d); return (String(format: "%04d-%02d-%02d", p.year!, p.month!, p.day!), (2...6).contains(p.weekday!), p.hour! * 60 + p.minute!) }
+    /// When today began in New York.
+    public static func newYorkMidnight(_ d: Date = Date()) -> Double { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "America/New_York")!; return c.startOfDay(for: d).timeIntervalSince1970 }
     /// Drops today's stock candle until the New York close.
     public static func settled(_ d: [Candle], crypto: Bool) -> [Candle] { if crypto { let t = Int(Date().timeIntervalSince1970) / 86400 * 86400; return d.filter { $0.t < t } }; let n = newYork(); return n.minute >= 965 ? d : d.filter { $0.t < time(n.day) } }
 }
 
 /// One fiscal year. `filed` is when the numbers became public.
-public struct Year: Codable, Sendable { public var end: String, filed = "", v: [String: Double] = [:], link: String?
+/// Amounts are in `currency`, the one the company reports in, which is often not the one its shares trade in.
+public struct Year: Codable, Sendable { public var end: String, filed = "", v: [String: Double] = [:], link: String?, currency: String?
     public init(end: String) { self.end = end } }

@@ -70,7 +70,7 @@ public enum Trend {
     static func shift(_ t: Int, years: Int = 0, months: Int = 0, days: Int = 0) -> Int { Int(utc.date(byAdding: DateComponents(year: years, month: months, day: days), to: Date(timeIntervalSince1970: Double(t)))!.timeIntervalSince1970) }
 
     public static func test(_ d: [Candle], symbol: String) -> Test? {
-        guard d.count > 900 else { return nil }
+        guard d.count > 900, d[0].t <= shift(d.last!.t, years: -5, days: 10) else { return nil }      // the result is called a 5-year test, so it has to be one
         let a = TA.atr(d, 14), rel = zip(a, d).map { $0 / $1.c }
         var S: [Int: [Bool]] = [:]
         for w in windows { S[w] = d.indices.map { i in i >= w && d[i].c > d[(i - w)..<i].map(\.h).max()! } }

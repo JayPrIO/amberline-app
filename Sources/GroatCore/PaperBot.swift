@@ -35,13 +35,14 @@ public struct PaperBot: Codable, Sendable {
     public struct Backtest: Codable, Sendable { public var from, to, trades, wins: Int, profit, drawdown, market: Double, worst: Closed?, curve: [Trend.Point] }
     public static func backtest(_ all: [String: [Candle]], from: Int) -> (result: Backtest, bot: PaperBot) {
         var b = PaperBot(), E: [String: [Bool]] = [:], ix: [String: [Int: Int]] = [:]; for (k, d) in all { E[k] = entries(d); ix[k] = Dictionary(uniqueKeysWithValues: d.enumerated().map { ($1.t, $0) }) }
-        let ts = Set(all.values.flatMap { $0.map(\.t) }).filter { $0 >= from }.sorted(); var peak = 5000.0, dd = 0.0, curve: [Trend.Point] = []
-        for t in ts { for pair in pairs { guard let d = all[pair], let i = ix[pair]?[t], i > 0 else { continue }; let x = d[i], T = Double(t)
+        let ts = Set(all.values.flatMap { $0.map(\.t) }).filter { $0 >= from }.sorted(); var peak = 5000.0, dd = 0.0, curve: [Trend.Point] = [], last: [String: Double] = [:]
+        for t in ts { for pair in pairs { guard let d = all[pair], let i = ix[pair]?[t], i > 0 else { continue }; let x = d[i], T = Double(t); last[pair] = x.c
             if !b.open.contains(where: { $0.pair == pair }) { if E[pair]![i - 1], b.firstStake > 5 { b.buy(pair, x.o, b.firstStake, T) } else { continue } } else if let k = b.open.firstIndex(where: { $0.pair == pair }) { b.safety(k, x.o, T) }
             guard let k = b.open.firstIndex(where: { $0.pair == pair }) else { continue }; let s = b.open[k].stop, g = b.open[k].goal
             if x.l <= s { b.sell(k, min(x.o, s), T, "stop") } else if x.h >= g { b.sell(k, max(x.o, g), T, "take profit") } }
-            let done = 5000 + b.closed.reduce(0) { $0 + $1.profit }; peak = max(peak, done); dd = min(dd, done / peak - 1); if t % 86400 == 0 { curve.append(.init(t: t, a: done, b: 0)) } }
-        let last = ts.last ?? from; for k in b.open.indices.reversed() { b.sell(k, all[b.open[k].pair]!.last!.c, Double(last), "end of test") }
-        let mk = pairs.compactMap { p in all[p].flatMap { d in d.first { $0.t >= from }.map { d.last!.c / $0.o - 1 } } }, fin = b.closed.reduce(0) { $0 + $1.profit }; curve.append(.init(t: last, a: 5000 + fin, b: 0))
-        return (Backtest(from: from, to: last, trades: b.closed.count, wins: b.closed.filter { $0.profit > 0 }.count, profit: fin / 5000, drawdown: min(dd, (5000 + fin) / peak - 1), market: mk.reduce(0, +) / Double(max(mk.count, 1)), worst: b.closed.min { $0.profit < $1.profit }, curve: curve), b) }
+            let done = 5000 + b.closed.reduce(0) { $0 + $1.profit }; let worth = b.value(last); peak = max(peak, worth); dd = min(dd, worth / peak - 1);      // open positions count towards the worst drop
+            if t % 86400 == 0 { curve.append(.init(t: t, a: done, b: 0)) } }
+        let end = ts.last ?? from; for k in b.open.indices.reversed() { b.sell(k, all[b.open[k].pair]!.last!.c, Double(end), "end of test") }
+        let mk = pairs.compactMap { p in all[p].flatMap { d in d.first { $0.t >= from }.map { d.last!.c / $0.o - 1 } } }, fin = b.closed.reduce(0) { $0 + $1.profit }; curve.append(.init(t: end, a: 5000 + fin, b: 0))
+        return (Backtest(from: from, to: end, trades: b.closed.count, wins: b.closed.filter { $0.profit > 0 }.count, profit: fin / 5000, drawdown: min(dd, (5000 + fin) / peak - 1), market: mk.reduce(0, +) / Double(max(mk.count, 1)), worst: b.closed.min { $0.profit < $1.profit }, curve: curve), b) }
 }

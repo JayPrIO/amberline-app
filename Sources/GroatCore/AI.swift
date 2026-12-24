@@ -7,9 +7,9 @@ public struct ModelRef: Codable, Sendable, Hashable { public enum Host: String, 
 public struct CatalogModel: Sendable, Identifiable { public var id: String { name }; public var name, title, note: String, gb, ram: Double, tested: Bool }
 
 /// The bundled Ollama (MIT). It starts only when needed, listens on this Mac only, and stops with the app.
+/// Each start uses a free port the system picks, so another program cannot be waiting there to read prompts or answer them.
 public actor LocalAI {
-    public static let shared = LocalAI(); public static let port = 11533
-    static let base = "http://127.0.0.1:\(port)"
+    public static let shared = LocalAI()
     /// Tested ones wrote real reports that passed the source checks. Times are per report on an M5 Max.
     public static let catalog = [
         CatalogModel(name: "gemma4:e4b", title: "Gemma 4 E4B", note: "Fastest: a report in about 15 seconds.", gb: 9.5, ram: 16, tested: true),
@@ -20,20 +20,34 @@ public actor LocalAI {
     public static var memoryGB: Double { Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824 }
     public static var suggested: CatalogModel? { catalog.last { $0.tested && $0.name.hasPrefix("gemma") && $0.ram <= memoryGB.rounded(.up) + 1 } }
 
-    private var proc: Process?, users = 0, idle: Task<Void, Never>?
+    private var proc: Process?, base = "", starting: Task<String, Error>?, users = 0, idle: Task<Void, Never>?
     static var binary: URL { let a = Paths.resources.appendingPathComponent("ai/ollama"); return FileManager.default.fileExists(atPath: a.path) ? a : Paths.resources.deletingLastPathComponent().appendingPathComponent("build/ai/ollama") }
-    private func up() async -> Bool { (try? await Net.data(URL(string: Self.base + "/api/version")!, timeout: 2)) != nil }
-    private func start() async throws {
-        if proc?.isRunning == true, await up() { return }; Self.cleanUp()
+    private static func answers(_ base: String) async -> Bool { (try? await Net.data(URL(string: base + "/api/version")!, timeout: 2)) != nil }
+    static func freePort() -> UInt16? {
+        let s = socket(AF_INET, SOCK_STREAM, 0); guard s >= 0 else { return nil }; defer { close(s) }
+        var a = sockaddr_in(); a.sin_family = sa_family_t(AF_INET); a.sin_addr.s_addr = inet_addr("127.0.0.1"); var n = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let ok = withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(s, $0, n) == 0 && getsockname(s, $0, &n) == 0 } }
+        return ok ? UInt16(bigEndian: a.sin_port) : nil
+    }
+    /// The running engine's address, starting it first if needed. Callers that arrive together share one start.
+    private func start() async throws -> String {
+        if let starting { return try await starting.value }
+        let t = Task { try await launch() }; starting = t; defer { starting = nil }; return try await t.value
+    }
+    private func launch() async throws -> String {
+        if let proc, proc.isRunning, await Self.answers(base) { return base }
+        proc?.terminate(); Self.cleanUp(); guard let port = Self.freePort() else { throw FeedError("The local AI engine could not get a port") }
         let p = Process(); p.executableURL = Self.binary; p.arguments = ["serve"]; let home = Paths.file("ai/x").deletingLastPathComponent()
-        p.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin", "TMPDIR": NSTemporaryDirectory(), "OLLAMA_HOST": "127.0.0.1:\(Self.port)", "OLLAMA_MODELS": Paths.file("models/x").deletingLastPathComponent().path, "OLLAMA_CONTEXT_LENGTH": "24576", "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_KEEP_ALIVE": "3m", "OLLAMA_NOHISTORY": "1"]
-        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice; try p.run(); proc = p; try? "\(p.processIdentifier)".write(to: Paths.file("ai/pid"), atomically: true, encoding: .utf8)
-        for _ in 0..<80 { if await up() { return }; if !p.isRunning { break }; try await Task.sleep(for: .milliseconds(250)) }
-        throw FeedError("The local AI engine did not start") }
+        p.environment = ["HOME": home.path, "PATH": "/usr/bin:/bin", "TMPDIR": NSTemporaryDirectory(), "OLLAMA_HOST": "127.0.0.1:\(port)", "OLLAMA_MODELS": Paths.file("models/x").deletingLastPathComponent().path, "OLLAMA_CONTEXT_LENGTH": "24576", "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_KEEP_ALIVE": "3m", "OLLAMA_NOHISTORY": "1"]
+        p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
+        try p.run(); proc = p; base = "http://127.0.0.1:\(port)"; try? "\(p.processIdentifier)".write(to: Paths.file("ai/pid"), atomically: true, encoding: .utf8)
+        for _ in 0..<80 { let up = await Self.answers(base); if !p.isRunning { break }; if up { return base }; try await Task.sleep(for: .milliseconds(250)) }
+        throw FeedError("The local AI engine did not start")
+    }
     /// Stops a leftover engine from a crash, but only if that process really is our copy.
     static func cleanUp() { guard let s = try? String(contentsOf: Paths.file("ai/pid"), encoding: .utf8), let pid = Int32(s) else { return }; var b = [CChar](repeating: 0, count: 4096); if proc_pidpath(pid, &b, 4096) > 0, String(cString: b) == binary.path { kill(pid, SIGTERM); usleep(400_000) }; try? FileManager.default.removeItem(at: Paths.file("ai/pid")) }
     /// Keeps the engine running while `f` works, then stops it after a minute of quiet.
-    public func use<T: Sendable>(_ f: @Sendable (String) async throws -> T) async throws -> T { idle?.cancel(); users += 1; defer { users -= 1; if users == 0 { idle = Task { try? await Task.sleep(for: .seconds(60)); if !Task.isCancelled { self.stopIfIdle() } } } }; try await start(); return try await f(Self.base) }
+    public func use<T: Sendable>(_ f: @Sendable (String) async throws -> T) async throws -> T { idle?.cancel(); users += 1; defer { users -= 1; if users == 0 { idle = Task { try? await Task.sleep(for: .seconds(60)); if !Task.isCancelled { self.stopIfIdle() } } } }; return try await f(try await start()) }
     private func stopIfIdle() { if users == 0 { stop() } }
     public func stop() { proc?.terminate(); proc = nil; try? FileManager.default.removeItem(at: Paths.file("ai/pid")) }
 

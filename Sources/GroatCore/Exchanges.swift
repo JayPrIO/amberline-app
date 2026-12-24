@@ -10,7 +10,7 @@ public enum Exchanges {
         while got.count < need { var q = ["instId": pair, "bar": bar[step]!, "limit": path == "candles" ? "300" : "100"]; if let after { q["after"] = after }
             let d = try await Net.json("https://www.okx.com/api/v5/market/\(path)", q)["data"].array
             if d.isEmpty { if path == "candles" { path = "history-candles"; continue }; break }
-            for r in d { let x = r.array.compactMap(\.double); if x.count >= 6 { let t = Int(x[0] / 1000); got[t] = Candle(t: t, o: x[1], h: x[2], l: x[3], c: x[4], v: x[5]) } }
+            for r in d { let x = r.array.compactMap(\.double); if x.count >= 6 { let t = Int(x[0] / 1000), b = Candle(t: t, o: x[1], h: x[2], l: x[3], c: x[4], v: x[5]); if b.sane { got[t] = b } } }
             after = d.last![0].string; if path == "candles", got.count >= 1200 { path = "history-candles" }; if path != "candles" { try await Task.sleep(for: .milliseconds(110)) } }
         let s = got.values.sorted { $0.t < $1.t }; for (a, b) in zip(s, s.dropFirst()) where b.t - a.t != step { throw FeedError("\(pair) candles have a gap") }
         return Array(s.suffix(need)) }
@@ -23,7 +23,7 @@ public enum Exchanges {
     public static func okxTickers() async throws -> [String: Double] { var o: [String: Double] = [:]; for r in try await Net.json("https://www.okx.com/api/v5/market/tickers", ["instType": "SPOT"])["data"].array { if let i = r["instId"].string, okxPairs.contains(i) { o[i] = r["last"].double } }; return o }
     public static func kraken(_ minutes: Int) async throws -> [Candle] {
         let j = try await Net.json("https://api.kraken.com/0/public/OHLC", ["pair": "XBTUSD", "interval": "\(minutes)"]); if let e = j["error"][0].string { throw FeedError("Kraken: \(e)") }
-        return (j["result"].dict.first { $0.key != "last" }?.value.array ?? []).compactMap { r in let x = r.array.compactMap(\.double); return x.count >= 7 ? Candle(t: Int(x[0]), o: x[1], h: x[2], l: x[3], c: x[4], v: x[6]) : nil } }
+        return (j["result"].dict.first { $0.key != "last" }?.value.array ?? []).compactMap { r in let x = r.array.compactMap(\.double); return x.count >= 7 ? Candle(t: Int(x[0]), o: x[1], h: x[2], l: x[3], c: x[4], v: x[6]) : nil }.filter(\.sane) }
     public static func krakenQuotes() async throws -> [String: Quote] {
         let j = try await Net.json("https://api.kraken.com/0/public/Ticker", ["pair": "XBTUSD,ETHUSD,SOLUSD,XRPUSD"]); if let e = j["error"][0].string { throw FeedError("Kraken: \(e)") }; let now = Date().timeIntervalSince1970; var o: [String: Quote] = [:]
         for (k, n, l) in [("BTCUSD", "Bitcoin (USD)", "XBT"), ("ETHUSD", "Ethereum (USD)", "ETH"), ("SOLUSD", "Solana (USD)", "SOL"), ("XRPUSD", "XRP (USD)", "XRP")] { if let r = j["result"].dict.first(where: { $0.key.contains(l) })?.value, let p = r["c"][0].double, let op = r["o"].double { o[k] = Quote(symbol: k, name: n, last: p, chg: p - op, pct: (p / op - 1) * 100, ts: now, source: "Kraken") } }

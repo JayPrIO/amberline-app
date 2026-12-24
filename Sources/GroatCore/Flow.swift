@@ -10,7 +10,7 @@ public actor Flow {
     public struct LiqLevel: Sendable, Identifiable { public var id: String { "\(price)\(side)" }; public var price: Int, side: Side, usd: Double }
     public struct State: Sendable { public var mid: Double?, age = Double.infinity, walls: [Wall] = [], minutes: [Candle] = [], hours: [Candle] = [], flow: [Hour] = [], levels: [Level] = [], funding: [Exchanges.Funding] = [], tape: [Exchanges.Liquidation] = [], day: [Side: Double] = [:], liqMap: [LiqLevel] = [], since: Int?, down: [String] = []; public init() {} }
 
-    private var bids: [Double: Double] = [:], asks: [Double: Double] = [:], bidWall: Wall?, askWall: Wall?, seen = 0.0, bookAt = 0.0, S = State(), errs: [String: String] = [:]
+    private var bids: [Double: Double] = [:], asks: [Double: Double] = [:], bidWall: Wall?, askWall: Wall?, seen = 0.0, bookAt = 0.0, S = State(), errs: [String: String] = [:], warned: [Side: Double] = [:]
     private let store: Store, settle: Double
     /// `settle`: how long a wall must have stood, in seconds, before losing it is worth an alert.
     public init(store: Store = .shared, settle: Double = 180) { self.store = store; self.settle = settle }
@@ -86,10 +86,10 @@ public actor Flow {
     private func candles() async { while !Task.isCancelled { do { S.minutes = try await Exchanges.kraken(1); try await Task.sleep(for: .seconds(1)); S.hours = try await Exchanges.kraken(60); try await Task.sleep(for: .seconds(1)); S.levels = Self.naked(try await Exchanges.kraken(15)); errs["Kraken candles"] = nil } catch { errs["Kraken candles"] = error.localizedDescription }; try? await Task.sleep(for: .seconds(12)) } }
     private func funding() async { while !Task.isCancelled { let r = await Exchanges.funding(); S.funding = r.rows; for k in errs.keys where k.hasSuffix("funding") { errs[k] = nil }; for d in r.down { errs[d + " funding"] = "no answer" }; try? await Task.sleep(for: .seconds(30)) } }
     private func liquidations() async { while !Task.isCancelled { let r = await Exchanges.liquidations(); store.save(r.rows); for k in errs.keys where k.hasSuffix("liquidations") { errs[k] = nil }; for d in r.down { errs[d + " liquidations"] = "no answer" }
-        for (s, u) in store.liquidated(last: 60) where u > 5e6 { say("LIQUIDATIONS", String(format: "$%.1fM of %@s liquidated in one minute", u / 1e6, s.rawValue), "liq\(s)\(Int(Date().timeIntervalSince1970) / 60)") }
+        let now = Date().timeIntervalSince1970; for (s, u) in store.liquidated(last: 60) where u > 5e6 && now - (warned[s] ?? 0) > 60 { warned[s] = now; say("LIQUIDATIONS", String(format: "$%.1fM of %@s liquidated in one minute", u / 1e6, s.rawValue)) }
         S.tape = store.liquidations(); S.day = store.liquidated(last: 86400); S.since = store.bookSince(); try? await Task.sleep(for: .seconds(6)) } }
     /// An estimate: new open interest is assumed half long, half short, spread evenly over 10x to 100x. Levels vanish once price trades through them.
-    private func updateMap() { let c = Dictionary(uniqueKeysWithValues: S.hours.map { ($0.t, $0) }); var o: [String: LiqLevel] = [:]
+    private func updateMap() { let c = Dictionary(S.hours.map { ($0.t, $0) }) { $1 }; var o: [String: LiqLevel] = [:]
         for h in S.flow { guard let b = c[h.t], let u = h.oiUsd, u > 0 else { continue }; let p = (b.h + b.l + b.c) / 3, later = S.hours.filter { $0.t > h.t }, mn = later.map(\.l).min() ?? p, mx = later.map(\.h).max() ?? p
             for L in [10.0, 25, 50, 100] { for (s, q) in [(Side.long, p * (1 - 1 / L)), (.short, p * (1 + 1 / L))] where s == .long ? mn > q : mx < q { let k = Int(q / 100) * 100; o["\(k)\(s)", default: LiqLevel(price: k, side: s, usd: 0)].usd += u / 8 } } }
         S.liqMap = o.values.sorted { $0.price > $1.price } }
@@ -117,5 +117,8 @@ public enum Fmt {
     public static func price(_ x: Double?) -> String { guard let x else { return "–" }; return num(x, abs(x) < 10 ? 4 : 2) }
     public static func pct(_ x: Double?, _ n: Int = 1) -> String { guard let x, x.isFinite else { return "–" }; return (x > 0 ? "+" : "") + num(x * 100, n) + "%" }
     public static func share(_ x: Double?, _ n: Int = 1) -> String { guard let x, x.isFinite else { return "–" }; return num(x * 100, n) + "%" }
-    public static func money(_ x: Double?) -> String { guard let x, x.isFinite else { return "–" }; let a = abs(x), s = x < 0 ? "-$" : "$"; return a >= 1e12 ? s + num(a / 1e12) + "T" : a >= 1e9 ? s + num(a / 1e9, 1) + "B" : a >= 1e6 ? s + num(a / 1e6, a >= 1e8 ? 0 : 1) + "M" : s + num(a, 0) }
+    /// "$1,250" or "TWD 1,250": other currencies are always named, so they cannot be taken for dollars.
+    public static func cash(_ x: Double?, _ currency: String?) -> String { guard let x, x.isFinite else { return "–" }; return sign(currency, x < 0) + num(abs(x)) }
+    static func sign(_ currency: String?, _ negative: Bool) -> String { let c = currency ?? "USD"; return c == "USD" ? (negative ? "-$" : "$") : c + (negative ? " -" : " ") }
+    public static func money(_ x: Double?, _ currency: String? = nil) -> String { guard let x, x.isFinite else { return "–" }; let a = abs(x), s = sign(currency, x < 0); return a >= 1e12 ? s + num(a / 1e12) + "T" : a >= 1e9 ? s + num(a / 1e9, 1) + "B" : a >= 1e6 ? s + num(a / 1e6, a >= 1e8 ? 0 : 1) + "M" : s + num(a, 0) }
 }

@@ -11,7 +11,7 @@ public struct JSON: @unchecked Sendable {
     public var array: [JSON] { (raw as? [Any])?.map(JSON.init) ?? [] }
     public var dict: [String: JSON] { (raw as? [String: Any])?.mapValues(JSON.init) ?? [:] }
     public var string: String? { raw as? String ?? (raw as? NSNumber)?.stringValue }
-    public var double: Double? { let v = (raw as? NSNumber)?.doubleValue ?? (raw as? String).flatMap(Double.init); return v?.isFinite == true ? v : nil }
+    public var double: Double? { let v = (raw as? NSNumber)?.doubleValue ?? (raw as? String).flatMap(Double.init); return v.flatMap { $0.isFinite && abs($0) < 1e18 ? $0 : nil } }      // anything larger is a broken feed, and would not fit in an Int
     public var int: Int? { double.map { Int($0) } }
     public var bool: Bool? { (raw as? NSNumber)?.boolValue }
     public var exists: Bool { raw != nil }
@@ -56,5 +56,9 @@ public enum Keychain {
     static let service = "io.jaypr.groat.keys"
     static func q(_ k: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: k] }
     public static func get(_ k: String) -> String? { var o: AnyObject?; var a = q(k); a[kSecReturnData as String] = true; return SecItemCopyMatching(a as CFDictionary, &o) == errSecSuccess ? (o as? Data).flatMap { String(data: $0, encoding: .utf8) } : nil }
-    @discardableResult public static func set(_ k: String, _ v: String) -> Bool { SecItemDelete(q(k) as CFDictionary); if v.isEmpty { return true }; var a = q(k); a[kSecValueData as String] = Data(v.utf8); a[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly; return SecItemAdd(a as CFDictionary, nil) == errSecSuccess }
+    @discardableResult public static func set(_ k: String, _ v: String) -> Bool { 
+        if v.isEmpty { SecItemDelete(q(k) as CFDictionary); return true }
+        // Changed in place, so a failed save never loses the key that was there.
+        let new: [String: Any] = [kSecValueData as String: Data(v.utf8), kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly], s = SecItemUpdate(q(k) as CFDictionary, new as CFDictionary)
+        return s == errSecItemNotFound ? SecItemAdd(q(k).merging(new) { $1 } as CFDictionary, nil) == errSecSuccess : s == errSecSuccess }
 }

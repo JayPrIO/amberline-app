@@ -77,7 +77,7 @@ struct HeatData { var cols: [Flow.Column] = [], top: Float = 1 }
     // MARK: Running things
     func start() { guard !started else { return }; started = true
         page = Page(rawValue: prefs.page) ?? .markets; welcome = !prefs.welcomed; alerts = Store.shared.alerts(); reports = Reports.saved(); models = LocalAI.shared.onDisk(); scan = Paths.load(Ranking.Output.self, "scanner.json"); botTest = Paths.load(PaperBot.Backtest.self, "bot-test.json"); rates = Paths.load([Signals.Rate].self, "rates.json") ?? []; forecast = Paths.load(Forecaster.Result.self, "forecast.json"); labCharts = Paths.load([Trend.Chart].self, "lab.json") ?? []; labAt = Date().timeIntervalSince1970 - Paths.age("lab.json"); rows = Paths.load([Screener.Row].self, "screen.json") ?? []; rowsAt = Date().timeIntervalSince1970 - Paths.age("screen.json")
-        for s in prefs.research { companies[s] = Paths.load(Research.Company.self, "research/\(s).json") }; for s in prefs.lab { labTests[s] = Paths.load(Trend.Test.self, "lab/\(s).json") }; for s in Lean.strategies { studies[s.id] = Paths.load(Lean.Result.self, "backtests/\(s.id)-BTC-USDT.json") }
+        for s in prefs.research { if let c = Paths.load(Research.Company.self, "research/\(s).json"), c.currency != nil { companies[s] = c } }; for s in prefs.lab { labTests[s] = Paths.load(Trend.Test.self, "lab/\(s).json") }; for s in Lean.strategies { studies[s.id] = Paths.load(Lean.Result.self, "backtests/\(s.id)-BTC-USDT.json") }
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Recording market data and running the paper bot")
         observer = NotificationCenter.default.addObserver(forName: Store.posted, object: nil, queue: .main) { [weak self] n in guard let a = n.object as? Alert else { return }; MainActor.assumeIsolated { self?.received(a) } }
         Task { await engine.start() }
@@ -107,10 +107,21 @@ struct HeatData { var cols: [Flow.Column] = [], top: Float = 1 }
         if now - labAt > 3600 { runLab() }; if now - rowsAt > (open ? 900 : 43200) { runScreen() }
         for s in prefs.research where now - (companies[s]?.made ?? 0) > 72000 { loadCompany(s, quiet: true); break }
         if Paths.age("rates.json") > 7 * 86400 || Paths.age("bot-test.json") > 7 * 86400 { runHistory() }
-        if n.minute >= 1200 { let day = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970, f = bot.fills.filter { $0.t >= day }, g = bot.closed.filter { $0.closed >= day }.reduce(0) { $0 + $1.profit }; Store.shared.alert("bot", "Evening summary", "\(f.count) fills today, fees $\(Fmt.num(f.reduce(0) { $0 + $1.fee })), closed profit \(g < 0 ? "-" : "+")$\(Fmt.num(abs(g))), account worth $\(Fmt.num(bot.value(botPrices)))", key: "evening" + n.day) } }
+        if n.minute >= 1200 { let day = Day.newYorkMidnight(), f = bot.fills.filter { $0.t >= day }, g = bot.closed.filter { $0.closed >= day }.reduce(0) { $0 + $1.profit }; Store.shared.alert("bot", "Evening summary", "\(f.count) fills today, fees $\(Fmt.num(f.reduce(0) { $0 + $1.fee })), closed profit \(g < 0 ? "-" : "+")$\(Fmt.num(abs(g))), account worth $\(Fmt.num(bot.value(botPrices)))", key: "evening" + n.day) } }
 
     // MARK: Data
-    private func put(_ q: [String: Quote]) { let now = Date().timeIntervalSince1970; for (k, v) in q { if let o = quotes[k], o.last != v.last { tick[k] = (v.last > o.last ? 1 : -1, now) }; quotes[k] = v } }
+    /// Takes new prices in one go, and only if something on screen would change: every assignment makes SwiftUI redraw.
+    private func put(_ q: [String: Quote]) {
+        let now = Date().timeIntervalSince1970; var next = quotes, flashes = tick, changed = false
+        for (k, v) in q {
+            if let o = next[k] {
+                if o.last == v.last, o.chg == v.chg, o.pct == v.pct, o.name == v.name, Int(o.ts / 60) == Int(v.ts / 60) { continue }
+                if o.last != v.last { flashes[k] = (v.last > o.last ? 1 : -1, now) }
+            }
+            next[k] = v; changed = true
+        }
+        if changed { tick = flashes; quotes = next }
+    }
     func loadQuotes() async throws { let S = prefs.stocks, want = Array(Set(Self.yahooRows.map(\.feed) + S + Markets.countries.values))
         do { let r = try await Yahoo.shared.quotes(want); var o: [String: Quote] = [:]; for i in Self.yahooRows { o[i.ticker] = r[i.feed] }; for s in S { o[s] = r[s] }
             if let k = Keychain.get("finnhub") { let f = await Markets.finnhub(S, k); for (s, q) in f { var q = q; q.name = o[s]?.name ?? s; o[s] = q }; problems["Finnhub"] = f.isEmpty ? "no prices; check the key in Settings" : nil } else { problems["Finnhub"] = nil }

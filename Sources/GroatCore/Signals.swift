@@ -87,7 +87,7 @@ public enum Signals {
     /// Eight overlapping 24-day volume profiles across the last 80 days.
     public static func hologram(_ d: [Candle]) -> Hologram? {
         let x = Array(d.suffix(80)); guard x.count == 80 else { return nil }
-        let lo = x.map(\.l).min()!, hi = x.map(\.h).max()!, nb = 60, st = (hi - lo) / Double(nb); var P: [Profile] = []
+        let lo = x.map(\.l).min()!, hi = max(x.map(\.h).max()!, lo * 1.000001), nb = 60, st = (hi - lo) / Double(nb); var P: [Profile] = []
         for k in 0..<8 {
             let s = Int((56.0 * Double(k) / 7).rounded(.toNearestOrEven)), w = x[s..<(s + 24)]; var b = [Double](repeating: 0, count: nb)
             for r in w { let i = min(Int((r.l - lo) / st), nb - 1), j = min(Int((r.h - lo) / st), nb - 1); for q in i...j { b[q] += r.v / Double(j - i + 1) } }

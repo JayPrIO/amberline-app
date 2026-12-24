@@ -5,19 +5,22 @@ public enum Research {
     public struct Filing: Codable, Sendable { public var form, date: String, lines: [String], link: String }
     public struct Val: Codable, Sendable { public var t: Int, pe, evs: Double? }
     public struct Company: Codable, Sendable { public var symbol, name: String, made: Double, source: String, note: String?, years: [Year], filings: [Filing], candles: [Candle], valuation: [Val], moved: [String]
+        /// What the accounts are in, and what the shares trade in. Saved files without them predate currencies and must be loaded again.
+        public var currency, priceCurrency: String?
         public var price: Double { candles.last?.c ?? 0 }; public var drop: Double { (candles.last?.c ?? 0) / (candles.map(\.c).max() ?? 1) - 1 } }
     static let tags: [(String, [String])] = [("revenue", ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax"]), ("gross", ["GrossProfit"]), ("cogs", ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold"]), ("operating", ["OperatingIncomeLoss"]), ("net", ["NetIncomeLoss", "ProfitLoss"]), ("eps", ["EarningsPerShareDiluted"]), ("shares", ["WeightedAverageNumberOfDilutedSharesOutstanding"]), ("ocf", ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"]), ("capex", ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"]), ("equity", ["StockholdersEquity"]), ("assets", ["Assets"]), ("cash", ["CashAndCashEquivalentsAtCarryingValue"]), ("debt", ["LongTermDebt", "LongTermDebtNoncurrent"])]
 
     /// Annual figures from 10-K facts. Per-share items are put on today's share basis, because filings before a split are not.
     public static func annual(_ facts: JSON, splits: [(t: Int, ratio: Double)], cik: Int) -> [Year] {
         var Y: [String: Year] = [:], src: [String: (tag: String, accn: String)] = [:]
-        for (item, list) in tags { for tag in list { for (_, v) in facts["us-gaap"][tag]["units"].dict {
+        for (item, list) in tags { for tag in list { let units = facts["us-gaap"][tag]["units"].dict      // dollars when there are any, so currencies never mix
+            if let unit = ["USD", "USD/shares", "shares"].first(where: { units[$0] != nil }) ?? units.keys.sorted().first, let v = units[unit] {
             for e in v.array.sorted(by: { ($0["filed"].string ?? "") < ($1["filed"].string ?? "") }) {
                 guard let form = e["form"].string, form.hasPrefix("10-K"), let end = e["end"].string, let val = e["val"].double, let filed = e["filed"].string, let accn = e["accn"].string else { continue }
                 if let s = e["start"].string { let d = (Day.time(end) - Day.time(s)) / 86400; if !(340...380).contains(d) { continue } }
                 let k = end + item; if let o = src[k], o.tag != tag { continue }; var x = val
                 if item == "eps" || item == "shares" { let f = splits.filter { $0.t > Day.time(filed) }.reduce(1) { $0 * $1.ratio }; x = item == "eps" ? x / f : x * f }
-                var y = Y[end] ?? Year(end: end); y.v[item] = x; y.filed = y.filed.isEmpty ? filed : min(y.filed, filed); Y[end] = y; src[k] = (tag, accn) } } } }
+                var y = Y[end] ?? Year(end: end); y.v[item] = x; if item == "revenue" { y.currency = unit }; y.filed = y.filed.isEmpty ? filed : min(y.filed, filed); Y[end] = y; src[k] = (tag, accn) } } } }
         return Array(Y.values.filter { $0.v["revenue"] != nil && $0.v["net"] != nil }.sorted { $0.end < $1.end }.map { y in var y = y
             if y.v["gross"] == nil, let c = y.v["cogs"] { y.v["gross"] = y.v["revenue"]! - c }; if let a = (src[y.end + "revenue"] ?? src[y.end + "net"])?.accn { y.link = "https://www.sec.gov/Archives/edgar/data/\(cik)/\(a.replacingOccurrences(of: "-", with: ""))/\(a)-index.htm" }; return y }.suffix(10)) }
     public static func ratios(_ ys: [Year]) -> [Year] { var out = ys
@@ -45,9 +48,13 @@ public enum Research {
         if let who = contact, who.contains("@") { do { let c = try await cik(s, who), f = try await sec(String(format: "https://data.sec.gov/api/xbrl/companyfacts/CIK%010d.json", c), who)["facts"], all = try await Yahoo.shared.chart(s, from: now - 15 * 365 * 86400).splits
             ys = annual(f, splits: all, cik: c); fl = (try? await filings(c, f, who)) ?? []; src = "SEC filings" } catch { note = "SEC data was not available (\(error.localizedDescription)), so this is Yahoo's." } }
         if ys.isEmpty { ys = try await Yahoo.shared.annual(s); src = "Yahoo, last 4 years" }; ys = ratios(ys); var val: [Val] = []
-        for (i, b) in px.candles.enumerated() where i % 5 == 4 || i == px.candles.count - 1 { let d = Day.string(b.t); guard let y = ys.last(where: { $0.filed <= d })?.v, let sh = y["shares"], let r = y["revenue"], r > 0 else { continue }      // only figures already public that week
-            val.append(Val(t: b.t, pe: (y["eps"] ?? 0) > 0 ? b.c / y["eps"]! : nil, evs: (b.c * sh + (y["debt"] ?? 0) - (y["cash"] ?? 0)) / r)) }
-        var o = Company(symbol: s, name: px.name, made: Double(now), source: src, note: note, years: ys, filings: fl, candles: px.candles, valuation: val, moved: []); if let old = Paths.load(Company.self, "research/\(s).json") { o.moved = moved(old, o) }; Paths.save(o, "research/\(s).json"); return o }
+        let books = ys.last?.currency ?? "USD", (traded, unit) = major(px.currency); var rates: [Candle] = []      // accounts in one currency, shares in another
+        if books != traded { rates = (try? await Yahoo.shared.chart("\(books)\(traded)=X", from: now - 5 * 365 * 86400 - 30 * 86400).candles) ?? []; if rates.isEmpty { note = [note, "There is no \(books) to \(traded) exchange rate, so P/E and EV/sales are left out."].compactMap { $0 }.joined(separator: " ") } }
+        for (i, b) in px.candles.enumerated() where i % 5 == 4 || i == px.candles.count - 1 { let d = Day.string(b.t); guard let y = ys.last(where: { $0.filed <= d })?.v, let sh = y["shares"], let r = y["revenue"], r > 0, let fx = books == traded ? 1 : rates.last(where: { $0.t <= b.t })?.c else { continue }; let p = b.c * unit      // only figures already public that week
+            val.append(Val(t: b.t, pe: (y["eps"] ?? 0) > 0 ? p / (y["eps"]! * fx) : nil, evs: (p * sh + ((y["debt"] ?? 0) - (y["cash"] ?? 0)) * fx) / (r * fx))) }
+        var o = Company(symbol: s, name: px.name, made: Double(now), source: src, note: note, years: ys, filings: fl, candles: px.candles, valuation: val, moved: [], currency: books, priceCurrency: px.currency); if let old = Paths.load(Company.self, "research/\(s).json"), old.currency != nil { o.moved = moved(old, o) }; Paths.save(o, "research/\(s).json"); return o }
+    /// Some exchanges quote in hundredths: London in pence, Johannesburg in cents, Tel Aviv in agorot.
+    static func major(_ c: String) -> (String, Double) { ["GBp": ("GBP", 0.01), "GBX": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ILA": ("ILS", 0.01)][c] ?? (c, 1) }
     static func moved(_ a: Company, _ b: Company) -> [String] { var o: [String] = []; func add(_ n: String, _ x: Double?, _ y: Double?) { if let x, let y, x != 0, abs(y / x - 1) > 0.1 { o.append("\(n) \(Fmt.pct(y / x - 1, 0))") } }
         add("Price", a.price, b.price); add("P/E", a.valuation.last?.pe, b.valuation.last?.pe); add("EV/sales", a.valuation.last?.evs, b.valuation.last?.evs); return o }
 }
@@ -81,7 +88,7 @@ public enum Ranking {
         let U = Screener.sp500, from = Int(Date().timeIntervalSince1970) - 260 * 86400, spy = try await Yahoo.shared.daily("SPY", from: from), repair = !spy.rebuilt.isEmpty; let done = Counter()
         let got = await Net.each(U.map(\.s), width: 10) { s in let d = try await Yahoo.shared.daily(s, from: from, repair: repair).candles; progress(await done.up()); return (s, Day.settled(d, crypto: false)) }
         guard let day = got.compactMap({ $0.1.last?.t }).max(), got.count > U.count * 8 / 10 else { throw FeedError("Too few prices arrived; try again in a few minutes") }
-        let px = Dictionary(uniqueKeysWithValues: got), X = got.filter { $0.1.last?.t == day && $0.1.count > 61 }.map { ($0.0, Alpha158.last($0.1)) }, S = X.map { ($0.0, $0.1, m.predict($0.1)) }.sorted { $0.2 > $1.2 }; let names = Dictionary(uniqueKeysWithValues: U.map { ($0.s, $0.name) })
+        let px = Dictionary(got) { $1 }, X = got.filter { $0.1.last?.t == day && $0.1.count > 61 }.map { ($0.0, Alpha158.last($0.1)) }, S = X.map { ($0.0, $0.1, m.predict($0.1)) }.sorted { $0.2 > $1.2 }; let names = Dictionary(uniqueKeysWithValues: U.map { ($0.s, $0.name) })
         let med = (0..<m.names.count).map { j in median(X.map { $0.1[j] }.filter(\.isFinite)) }
         func pick(_ a: (String, [Double], Double), _ long: Bool, _ r: Int) -> Pick { let c = m.contributions(a.1); var why: [String] = [], seen = Set<String>()
             for j in c.indices.sorted(by: { long ? c[$0] > c[$1] : c[$0] < c[$1] }) { let w = Alpha158.words(m.names[j]); if seen.insert(w).inserted { why.append("\(w) (\(a.1[j] > med[j] ? "high" : "low"))") }; if why.count == 3 { break } }
