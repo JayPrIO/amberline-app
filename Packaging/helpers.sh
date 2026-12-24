@@ -19,5 +19,6 @@ if [ ! -x $W/dotnet/dotnet ]; then
 fi
 if [ ! -d $W/Lean ]; then git init -q $W/Lean; git -C $W/Lean fetch -q --depth 1 https://github.com/QuantConnect/Lean $LEAN; git -C $W/Lean checkout -q FETCH_HEAD; fi
 $W/dotnet/dotnet publish Engine -c Release -o build/engine -v q --nologo --disable-build-servers -p:LeanDir="$PWD/$W/Lean" -p:PathMap="$PWD=/src" | grep -E ' error ' || true
+python3 Packaging/licences.py --check
 [ -x build/engine/groat-engine ] && echo "Both helpers are ready."
 [ "${1:-}" = --clean ] && rm -rf $W || true

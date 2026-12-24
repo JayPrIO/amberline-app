@@ -176,7 +176,7 @@ Copyright © 2026 Jay Prajapati. Groat Terminal is source available, not open so
 
 You may not change it, share copies, or use it in a business without a separate licence.
 
-Bundled parts keep their own licences, in [`Licenses`](Licenses): QuantConnect LEAN (Apache 2.0), and Ollama, .NET, Kronos and FinanceDatabase (MIT). Some formulas follow Microsoft Qlib and smart-money-concepts (both MIT).
+Bundled parts keep their own licences, in [`Licenses`](Licenses): QuantConnect LEAN (Apache 2.0), and Ollama, .NET, Kronos and FinanceDatabase (MIT). The libraries that come with LEAN are listed in [`LEAN-Libraries.txt`](Licenses/LEAN-Libraries.txt). Some formulas follow Microsoft Qlib and smart-money-concepts (both MIT).
 
 ---
 

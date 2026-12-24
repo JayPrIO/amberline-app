@@ -14,7 +14,10 @@ below, together with these additional permissions from the licensor:
 
 Parts of Groat that come from other projects are not covered by this
 license. They stay under their own licenses, which are in the "Licenses" folder
-of the source code and inside the app.
+of the source code and inside the app. Nothing here limits the rights those
+licenses give you, including the right to replace the LGPL libraries with
+changed versions and to reverse engineer the app as far as needed to debug
+such changes.
 
 For any other use, such as in a business, ask the licensor for a separate
 license.
