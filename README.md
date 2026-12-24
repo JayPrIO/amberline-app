@@ -69,6 +69,23 @@ Then press `⌘K` and type `NVDA GP` for a chart, `NVDA FA` for financials, or `
 
 **It cannot trade.** There is no code to place an order, and it never asks for exchange keys.
 
+## How it is made
+
+Groat is made by [Jay Prajapati](https://github.com/KaiHiwatari8) and Claude, Anthropic's AI model.
+
+**Jay** is a software engineer who builds backend and cloud systems in financial services. He chose what to build and set the rules it follows: paper trading only, no accounts, and AI that can run on your own Mac.
+
+**Claude** wrote most of the code, tests and documentation, working from Jay's direction. It is credited as co-author in the commits.
+
+You do not have to take either of us on trust:
+
+- Every branch is compiled, tested and analysed before anything is released.
+- The main calculations are checked against saved results from the Python tools they are based on.
+- Each release is installed and started automatically before it is published.
+- The code is here to read, and the app [shows where its own signals fail](https://groat.docs.jaypr.io/methods/evidence/).
+
+Groat is a personal project. It is not connected with or endorsed by Jay's employer.
+
 ## Data
 
 Prices, filings and headlines come from Yahoo Finance, Kraken, OKX, Gate, Deribit, Hyperliquid, the SEC and public news feeds. Some stock prices are up to 15 minutes late. Free keys for Finnhub and FRED are optional. See [every source](https://groat.docs.jaypr.io/data/sources/) and [how fresh each number is](https://groat.docs.jaypr.io/data/freshness/).
