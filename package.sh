@@ -32,7 +32,8 @@ if grep -rlaF "$PWD" "$app" || { [ -z "${CI:-}" ] && grep -rlaF --exclude-dir=ai
 opts=(--force --sign "$id" --entitlements Packaging/entitlements.plist); [ "$id" = - ] || opts+=(--options runtime --timestamp)
 xattr -cr "$app"; signed=0
 while IFS= read -r -d '' f; do
-  if [[ "$(file -b "$f")" == *Mach-O* ]]; then quietly codesign "${opts[@]}" "$f"; signed=$((signed + 1)); fi
+  # Old signatures go first: macOS 26 refuses to replace the one on .NET's libclrgc, whose two timestamps disagree.
+  if [[ "$(file -b "$f")" == *Mach-O* ]]; then codesign --remove-signature "$f" 2> /dev/null || true; quietly codesign "${opts[@]}" "$f"; signed=$((signed + 1)); fi
 done < <(find "$res" -type f \( -name '*.dylib' -o -name '*.so' -o -perm +111 \) -print0)
 quietly codesign "${opts[@]}" "$app"; codesign --verify --deep --strict "$app"; echo "Groat $version: signed the app and $signed bundled files"
 [ "${1:-}" != app ] || exit 0
