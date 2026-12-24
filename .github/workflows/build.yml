@@ -20,8 +20,9 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
 
 jobs:
+  # One Mac for both: GitHub has few of them, and drops jobs that wait too long for one.
   compile:
-    name: Compile
+    name: Compile and test
     # Branches in this repository are already covered by their own push.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-26
@@ -35,6 +36,8 @@ jobs:
           swift --version
           ./build.sh Groat
           ./build.sh groattest
+      - name: Test the engines against saved reference results
+        run: .build/release/groattest
       - name: Reuse the bundled engines if nothing about them changed
         id: engines
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -47,36 +50,23 @@ jobs:
         if: steps.engines.outputs.cache-hit != 'true'
         run: Packaging/helpers.sh --clean
 
-  test:
-    name: Test
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Version rules
-        run: scripts/version-test.sh
-      - name: Engines against saved reference results
-        run: |
-          ./build.sh groattest
-          .build/release/groattest
-
   analyze:
     name: Static analysis
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: scripts/analyze.sh
+      - name: Swift, scripts and workflows
+        run: scripts/analyze.sh
+      - name: Version rules
+        run: scripts/version-test.sh
 
   publish:
     name: Publish
-    needs: [compile, test, analyze]
+    needs: [compile, analyze]
     if: >-
       github.event_name == 'push' && (
         github.ref_type == 'tag' ||

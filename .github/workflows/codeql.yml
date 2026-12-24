@@ -25,10 +25,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { language: swift, os: macos-26, mode: manual }
-          - { language: csharp, os: ubuntu-latest, mode: none }
-          - { language: actions, os: ubuntu-latest, mode: none }
+        # Swift needs one of GitHub's scarce Macs, so it is scanned on main and weekly rather than on every branch.
+        include: >-
+          ${{ fromJSON(github.ref == 'refs/heads/main'
+          && '[{"language":"swift","os":"macos-26","mode":"manual"},{"language":"csharp","os":"ubuntu-24.04","mode":"none"},{"language":"actions","os":"ubuntu-24.04","mode":"none"}]'
+          || '[{"language":"csharp","os":"ubuntu-24.04","mode":"none"},{"language":"actions","os":"ubuntu-24.04","mode":"none"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
