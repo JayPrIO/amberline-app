@@ -38,10 +38,10 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.mode }}
-      # CodeQL's tools are Intel programs, so without this the build would be emulated and target Intel.
+      # CodeQL's tools are Intel programs, so without --arch the build would target Intel. It is emulated, so it takes about 15 minutes.
       - name: Build for Apple Silicon
         if: matrix.language == 'swift'
-        run: arch -arm64 swift build --arch arm64 --product Groat
+        run: swift build --arch arm64 --product Groat
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
