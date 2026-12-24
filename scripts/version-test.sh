@@ -14,5 +14,8 @@ git tag 1.0.9; git tag 1.0.10; is version branch main 1.0.11-beta.1; is previous
 echo 1.1.0 > VERSION; is version branch main 1.1.0-beta.1
 git checkout -q -b side; git commit -q --allow-empty -m b; git tag 2.0.0; is version tag 2.0.0 ""; git tag -d 2.0.0 > /dev/null
 is version tag 1.0.0-beta.1 ""; is version tag v1.0.0 ""; is version tag 01.0.0 ""
+git checkout -q main; echo 3.0.0 > VERSION; git commit -qam c; is publish branch main true; git tag 3.0.0-beta.1; is publish branch main false
+mkdir -p .github scripts; touch README.md .github/x scripts/y; git add .; git commit -qm d; is publish branch main false; is publish branch canary true
+echo code > app; git add .; git commit -qm e; is publish branch main true; is version branch main 3.0.0-beta.2
 echo nonsense > VERSION; is version branch main ""
 if [ $bad = 0 ]; then echo "ALL PASS"; else echo "FAILED"; exit 1; fi

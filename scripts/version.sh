@@ -7,6 +7,8 @@
 #   canary                 1.2.3-canary.N
 #   anything else          no build
 #
+# A branch also gets no build if only the README, .github or scripts changed since its last version.
+#
 # 1.2.3 is the next version: the VERSION file, or one patch above the newest stable tag if that is not lower.
 # N counts up from the tags that already exist.
 set -euo pipefail
@@ -27,4 +29,6 @@ if [ -n "$last" ] && [ "$(printf '%s\n%s\n' "$base" "$last" | sort -t. -k1,1n -k
 prefix="$base-$channel."
 n="$(git tag --list "$prefix*" | awk -v p="$prefix" 'index($0, p) == 1 { r = substr($0, length(p) + 1); if (r ~ /^[0-9]+$/ && r + 0 > m) m = r + 0 } END { print m + 0 }')"
 prev=""; [ "$n" -gt 0 ] && prev="$prefix$n"
-out true "$prefix$((n + 1))" "$base" "$channel" "${prev:-$last}"
+prev="${prev:-$last}"; publish=true
+if [ -n "$prev" ] && git diff --quiet "$prev" HEAD -- . ':(exclude,glob)*.md' ':(exclude).github' ':(exclude)scripts'; then publish=false; echo "Nothing in the app changed since $prev, so there is no new version" >&2; fi
+out $publish "$prefix$((n + 1))" "$base" "$channel" "$prev"

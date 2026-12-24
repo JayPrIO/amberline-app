@@ -1,24 +1,91 @@
+<div align="center">
+
 # Groat
 
-[![Build](https://github.com/JayPrIO/groat-app/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/JayPrIO/groat-app/actions/workflows/build.yml) [![CodeQL](https://github.com/JayPrIO/groat-app/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/JayPrIO/groat-app/actions/workflows/codeql.yml)
+**A market terminal for your Mac.**
 
-A native macOS market terminal in Swift: markets, charts, BTC order flow and signals, a paper trading bot, an S&P 500 scanner, a strategy lab, company research, a stock screener, QuantConnect backtests and AI-written stock reports. No login. It cannot place real orders.
+Markets, charts, Bitcoin order flow, stock research, backtests and AI-written reports in one native app.<br>
+No account. No tracking. No real orders.
 
-**[Download](https://github.com/JayPrIO/groat-app/releases)** for Apple Silicon Macs with macOS 15 or later. macOS will probably block the first launch: open System Settings, Privacy & Security, and click Open Anyway.
+[![Release](https://img.shields.io/github/v/release/JayPrIO/groat-app?include_prereleases&label=release&color=e2b07a)](https://github.com/JayPrIO/groat-app/releases)
+[![Build](https://github.com/JayPrIO/groat-app/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/JayPrIO/groat-app/actions/workflows/build.yml)
+[![CodeQL](https://github.com/JayPrIO/groat-app/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/JayPrIO/groat-app/actions/workflows/codeql.yml)
 
-## Build
+**[Download](https://github.com/JayPrIO/groat-app/releases)** · **[Documentation](https://groat.docs.jaypr.io/)** · **[Report a problem](https://github.com/JayPrIO/groat-app/issues)**
 
-    Packaging/helpers.sh     # once: fetches Ollama and builds QuantConnect's LEAN into build/
-    ./package.sh             # makes dist/Groat.app and the .dmg in dist/
+<img src=".github/images/markets.png" alt="The Markets page: tables of world indices, stocks, crypto and currencies, a world map, a Bitcoin chart with simulated paths, and news headlines" width="100%">
 
-Needs an Apple Silicon Mac, macOS 15 or later, and the Xcode Command Line Tools. Full Xcode is not needed.
+</div>
 
-To share it without security warnings, join the Apple Developer Program, then:
+## Install
 
-    xcrun notarytool store-credentials groat
-    SIGN_ID="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=groat ./package.sh
+You need an Apple Silicon Mac with macOS 15 or later.
 
-## Layout
+```sh
+brew install --cask jayprio/groat/groat@beta
+```
+
+Or download the `.dmg` from the [releases page](https://github.com/JayPrIO/groat-app/releases) and drag Groat to Applications.
+
+> [!NOTE]
+> macOS will probably block the first launch, because the app is not registered with Apple. Open **System Settings > Privacy & Security** and click **Open Anyway**. You only do this once.
+
+Then press `⌘K` and type `NVDA GP` for a chart, `NVDA FA` for financials, or `FLOW` for the order book.
+
+## What is inside
+
+| | Tool | What it does |
+|---|---|---|
+| **Markets** | Markets | World indices, your stocks, crypto, rates and currencies, with news and a map |
+| | Charts | Two years of daily candles for any ticker Yahoo Finance knows |
+| **Crypto** | Order flow | Bitcoin's order book as a heatmap, large orders, funding and liquidations |
+| | Signals | Three indicators and a score, next to how often they have been right |
+| | Paper bot | A dip-buying bot with $5,000 of pretend money |
+| **Stocks** | Scanner | A daily machine-learning ranking of the S&P 500 |
+| | Strategy lab | Automatic trendlines and patterns, and a breakout test on unseen data |
+| | Research | Financials, margins, cash flow and valuation for US companies |
+| | Screener | Filters over about 4,700 US stocks, and a map of the S&P 500 |
+| **Studies** | Backtests | Three Bitcoin strategies in QuantConnect's LEAN engine, on your Mac |
+| | Reports | Stock reports written by an AI model you choose |
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/images/flow-hour.png" alt="Bitcoin candles with unusual hours marked, above a pane of buying minus selling"><br><b>Order flow.</b> Which hours were unusual, and why</td>
+    <td width="50%"><img src=".github/images/screener.png" alt="A map of S&P 500 companies, sized by market value and coloured by today's change"><br><b>Screener.</b> The S&P 500 at a glance</td>
+  </tr>
+  <tr>
+    <td><img src=".github/images/research-nvda.png" alt="Nvidia's price, valuation and annual financials"><br><b>Research.</b> Price, valuation and annual figures</td>
+    <td><img src=".github/images/backtests.png" alt="A backtest study comparing a strategy with holding Bitcoin, including six unseen months"><br><b>Backtests.</b> Judged on months the strategy never saw</td>
+  </tr>
+</table>
+
+## Why it is different
+
+**It shows its own record.** Most of the signals in this app have no proven edge, and it says so. The stock scanner made 3.8% a year before costs in testing and lost 27.2% after them, while the average S&P 500 stock made 20.1%. That result is printed at the top of the scanner's page. [Read the evidence](https://groat.docs.jaypr.io/methods/evidence/).
+
+**It checks its AI.** The app collects the facts, and the model writes from them. A sentence is removed if it cites no source or contains a number that is not in its sources. You can see everything that was cut, and why.
+
+**It stays on your Mac.** There is no server behind it. Your Mac asks each data source directly, API keys stay in the Keychain, and local AI models run without sending your reports anywhere. Cloud models are optional.
+
+**It cannot trade.** There is no code to place an order, and it never asks for exchange keys.
+
+## Data
+
+Prices, filings and headlines come from Yahoo Finance, Kraken, OKX, Gate, Deribit, Hyperliquid, the SEC and public news feeds. Some stock prices are up to 15 minutes late. Free keys for Finnhub and FRED are optional. See [every source](https://groat.docs.jaypr.io/data/sources/) and [how fresh each number is](https://groat.docs.jaypr.io/data/freshness/).
+
+Yahoo's feeds are unofficial and meant for personal use, so they can change or stop without notice.
+
+## Build it yourself
+
+You need the Xcode Command Line Tools. Full Xcode is not needed.
+
+```sh
+Packaging/helpers.sh   # once: fetches Ollama and builds QuantConnect's LEAN into build/
+./package.sh           # makes the app and a .dmg in dist/
+```
+
+<details>
+<summary><b>Layout</b></summary>
 
 | Folder | What |
 |---|---|
@@ -28,14 +95,24 @@ To share it without security warnings, join the Apple Developer Program, then:
 | `Engine` | Strategies for QuantConnect's LEAN, in C# |
 | `Resources` | Bundled data: forecast weights, scanner model, stock lists, map |
 
-## Test
+</details>
 
-    swift build -c release --product groattest && .build/release/groattest      # offline
-    .build/release/groattest live                                              # every data feed
-    .build/release/groattest report gemma4:12b NVDA                            # a real AI report
-    .build/release/groattest lean                                              # three backtest studies
+<details>
+<summary><b>Tests</b></summary>
 
-## Branches and versions
+```sh
+swift build -c release --product groattest && .build/release/groattest   # offline
+.build/release/groattest live                                           # every data feed
+.build/release/groattest report gemma4:12b NVDA                         # a real AI report
+.build/release/groattest lean                                           # three backtest studies
+scripts/analyze.sh                                                      # static analysis
+scripts/version-test.sh                                                 # version rules
+```
+
+</details>
+
+<details>
+<summary><b>Branches and versions</b></summary>
 
 Every branch is compiled, tested and analysed. These also publish an installer to Releases:
 
@@ -47,15 +124,41 @@ Every branch is compiled, tested and analysed. These also publish an installer t
 | `canary` | `1.2.3-canary.N` | pre-release |
 | any other branch | none | no build |
 
+A push to a branch publishes nothing if only this README, other top-level Markdown files, `.github` or `scripts` changed since the last version, because the app would be the same.
+
 `1.2.3` is the next version. It comes from the `VERSION` file, or is one patch above the newest stable tag if that is higher. Raise `VERSION` for a new minor or major version. To release a stable version:
 
-    git checkout main && git pull
-    git tag 1.0.0 && git push origin 1.0.0
+```sh
+git checkout main && git pull
+git tag 1.0.0 && git push origin 1.0.0
+```
 
-Run the same checks locally with `scripts/analyze.sh` and `scripts/version-test.sh`.
+</details>
 
-## Data and licences
+<details>
+<summary><b>Signing</b></summary>
 
-Prices are fetched by each user's own Mac from Yahoo Finance's unofficial feeds and public exchange APIs, under each source's terms. That suits personal use, not a commercial product.
+To share a build without security warnings, join the Apple Developer Program, then:
 
-Copyright (c) 2026 Jay Prajapati. Groat is source available, not open source: under the [PolyForm Strict License with extra permissions](LICENSE), you may use it for noncommercial purposes and make separate extensions for it, but not change it or share copies. Bundled parts keep their own licences, in `Licenses/`: QuantConnect LEAN (Apache-2.0), Ollama, .NET, Kronos, FinanceDatabase (all MIT). Formulas follow Microsoft Qlib and smart-money-concepts (both MIT). Not connected with Bloomberg L.P.
+```sh
+xcrun notarytool store-credentials groat
+SIGN_ID="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=groat ./package.sh
+```
+
+</details>
+
+## Licence
+
+Copyright © 2026 Jay Prajapati. Groat is source available, not open source. Under the [PolyForm Strict License with extra permissions](LICENSE), you may:
+
+- use it for noncommercial purposes, including following your own investments
+- read the code and build your own copy from it
+- make and share separate extensions that contain none of its code
+
+You may not change it, share copies, or use it in a business without a separate licence.
+
+Bundled parts keep their own licences, in [`Licenses`](Licenses): QuantConnect LEAN (Apache 2.0), and Ollama, .NET, Kronos and FinanceDatabase (MIT). Some formulas follow Microsoft Qlib and smart-money-concepts (both MIT).
+
+---
+
+<sub>Nothing in Groat is financial advice. Not connected with Bloomberg L.P. or with any exchange, company or data source named here.</sub>
