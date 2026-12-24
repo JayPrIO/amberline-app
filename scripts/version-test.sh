@@ -17,5 +17,13 @@ is version tag 1.0.0-beta.1 ""; is version tag v1.0.0 ""; is version tag 01.0.0 
 git checkout -q main; echo 3.0.0 > VERSION; git commit -qam c; is publish branch main true; git tag 3.0.0-beta.1; is publish branch main false
 mkdir -p .github scripts; touch README.md .github/x scripts/y; git add .; git commit -qm d; is publish branch main false; is publish branch canary true
 echo code > app; git add .; git commit -qm e; is publish branch main true; is version branch main 3.0.0-beta.2
+# Which pushes need a Mac
+mac() { got="$(cd "$d" && "$here/needs-mac.sh" branch "$1" "$2" 2>/dev/null)"; if [ "$got" = "mac=$3" ]; then echo "  ok    $4: $got"; else echo "  FAIL  $4: '$got', expected mac=$3"; bad=1; fi; }
+mac main HEAD~1 true "app changed since the last version"
+git tag 3.0.0-beta.2; echo x >> README.md; git commit -qam f; mac main HEAD~1 false "only the README changed"
+echo x >> scripts/y; git commit -qam g; mac main HEAD~1 true "a script changed"; mac main "" true "previous commit unknown"; mac main 0000000000000000000000000000000000000000 true "new branch"
+git checkout -q -b docs/x; echo x >> README.md; git commit -qam h; mac docs/x "" false "branch with only text"
+echo x >> app; git commit -qam i; echo x >> README.md; git commit -qam j; mac docs/x HEAD~1 true "branch with app changes, then text"
+git checkout -q main; [ "$("$here/needs-mac.sh" tag 3.0.0 "" 2>/dev/null)" = mac=true ] || { echo "  FAIL  tag"; bad=1; }
 echo nonsense > VERSION; is version branch main ""
 if [ $bad = 0 ]; then echo "ALL PASS"; else echo "FAILED"; exit 1; fi

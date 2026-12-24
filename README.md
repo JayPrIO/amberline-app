@@ -79,7 +79,7 @@ Groat is made by [Jay Prajapati](https://github.com/KaiHiwatari8) and Claude, An
 
 You do not have to take either of us on trust:
 
-- Every branch is compiled, tested and analysed before anything is released.
+- Every change to the app is compiled, tested and analysed before it is released.
 - The main calculations are checked against saved results from the Python tools they are based on.
 - Each release is installed and started automatically before it is published.
 - The code is here to read, and the app [shows where its own signals fail](https://groat.docs.jaypr.io/methods/evidence/).
@@ -131,7 +131,7 @@ scripts/version-test.sh                                                 # versio
 <details>
 <summary><b>Branches and versions</b></summary>
 
-Every branch is compiled, tested and analysed. These also publish an installer to Releases:
+Every branch is analysed, and compiled and tested if it changes the app or how it is built. These also publish an installer to Releases:
 
 | Push to | Version | Kind |
 |---|---|---|
@@ -141,7 +141,7 @@ Every branch is compiled, tested and analysed. These also publish an installer t
 | `canary` | `1.2.3-canary.N` | pre-release |
 | any other branch | none | no build |
 
-A push to a branch publishes nothing if only this README, other top-level Markdown files, `.github` or `scripts` changed since the last version, because the app would be the same.
+A push to a branch publishes nothing if only this README, other top-level Markdown files, `.github` or `scripts` changed since the last version, because the app would be the same. If only text or pictures changed, the Mac build is skipped too.
 
 `1.2.3` is the next version. It comes from the `VERSION` file, or is one patch above the newest stable tag if that is higher. Raise `VERSION` for a new minor or major version. To release a stable version:
 

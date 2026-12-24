@@ -1,4 +1,4 @@
-# Every branch: compile, test, static analysis.
+# Every branch: static analysis, then compile and test if the app or its build changed (scripts/needs-mac.sh).
 # main, release, canary and version tags also build the installer and publish it to Releases. Names: scripts/version.sh.
 name: Build
 
@@ -26,19 +26,30 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      mac: ${{ steps.mac.outputs.mac }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # needs the history to see what changed
           persist-credentials: false
       - name: Swift, scripts and workflows
         run: scripts/analyze.sh
       - name: Version rules
         run: scripts/version-test.sh
+      - name: See whether the app needs building
+        id: mac
+        env:
+          KIND: ${{ github.ref_type }}
+          NAME: ${{ github.ref_name }}
+          BEFORE: ${{ github.event.before }}
+        run: scripts/needs-mac.sh "$KIND" "$NAME" "$BEFORE" | tee -a "$GITHUB_OUTPUT"
 
   # Everything that needs a Mac is in this one job: GitHub has few of them, and drops jobs that wait too long for one.
   build:
     name: Compile and test
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: analyze
+    if: needs.analyze.outputs.mac == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 60
     outputs:
