@@ -1,8 +1,10 @@
 <div align="center">
 
-# Groat
+# Groat Terminal
 
-**A market terminal for your Mac.**
+**G**raphs, **R**esearch, **O**rder-flow & **A**nalytics **T**erminal
+
+**A market terminal for your Mac, named after an old English silver coin.**
 
 Markets, charts, Bitcoin order flow, stock research, backtests and AI-written reports in one native app.<br>
 No account. No tracking. No real orders.
@@ -166,7 +168,7 @@ SIGN_ID="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=groat ./pa
 
 ## Licence
 
-Copyright © 2026 Jay Prajapati. Groat is source available, not open source. Under the [PolyForm Strict License with extra permissions](LICENSE), you may:
+Copyright © 2026 Jay Prajapati. Groat Terminal is source available, not open source. Under the [PolyForm Strict License with extra permissions](LICENSE), you may:
 
 - use it for noncommercial purposes, including following your own investments
 - read the code and build your own copy from it

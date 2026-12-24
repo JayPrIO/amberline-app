@@ -1,4 +1,5 @@
-GROAT
+GROAT TERMINAL
+Graphs, Research, Order-flow & Analytics Terminal
 
 Install: drag Groat to Applications.
 
