@@ -103,7 +103,7 @@ public enum Signals {
     /// 0-3 per candle: the trend, plus a squeeze release and an RSI divergence on the same side in the last 12 candles.
     public static func confluence(_ d: [Candle]) -> Confluence {
         let c = d.map(\.c), n = d.count, (side, band, _) = trail(d, 3, 10), bb = TA.bands(c, 20, 2), ke = TA.ema(c, 20), ka = TA.atr(d, 20), sm = TA.sma(c, 20), rsi = TA.rsi(c, 14)
-        let on = (0..<n).map { bb.upper[$0] < ke[$0] + 1.5 * ka[$0] && bb.lower[$0] > ke[$0] - 1.5 * ka[$0] }
+        let on: [Bool] = (0..<n).map { (i: Int) -> Bool in let mid: Double = ke[i], width: Double = 1.5 * ka[i]; return bb.upper[i] < mid + width && bb.lower[i] > mid - width }
         var sq = [Int](repeating: 0, count: n), r = sq
         for i in 1..<max(n, 1) where on[i - 1] && !on[i] { sq[i] = c[i] - sm[i] > 0 ? 1 : -1 }
         let (H, L) = TA.swings(d)

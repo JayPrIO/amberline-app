@@ -123,6 +123,11 @@ public enum Reports {
         for k in 0..<3 { let o = (0..<R.count).map { R[($0 + k) % R.count] }, u = o.map { r in "\(r.symbol)\nBULL: \(r.bull.map(\.text).joined(separator: " "))\nBEAR: \(r.bear.map(\.text).joined(separator: " "))" }.joined(separator: "\n\n"); guard let j = try? object(await AI.ask(model, system: "Rank these companies by how strong the bull case still is after the bear's best points. Best first, each once. For each give one plain sentence why, with no numbers. No advice.", user: u, schema: schema, customURL: customURL)) else { continue }
             var seen: [(String, String)] = []; for x in j["ranking"].array { if let s = x["symbol"].string, !seen.contains(where: { $0.0 == s }) { seen.append((s, x["why"].string ?? "")) } }; if seen.count == R.count { orders.append(seen) } }
         guard !orders.isEmpty else { throw FeedError("The model did not return a full ranking") }
-        let rows = R.map { r in RankRow(symbol: r.symbol, places: orders.map { o in o.firstIndex { $0.0 == r.symbol }! + 1 }, why: orders.lazy.compactMap { o in o.first { $0.0 == r.symbol }?.1 }.first { !$0.contains(where: \.isNumber) } ?? "") }.sorted { $0.places.reduce(0, +) < $1.places.reduce(0, +) }; Paths.save(rows, "reports/ranking.json"); return rows }
+        var rows: [RankRow] = R.map { (r: StockReport) -> RankRow in
+            let places: [Int] = orders.map { o in o.firstIndex { $0.0 == r.symbol }! + 1 }
+            let whys: [String] = orders.compactMap { o in o.first { $0.0 == r.symbol }?.1 }
+            return RankRow(symbol: r.symbol, places: places, why: whys.first { !$0.contains(where: \.isNumber) } ?? "")
+        }
+        rows.sort { (a: RankRow, b: RankRow) -> Bool in a.places.reduce(0, +) < b.places.reduce(0, +) }; Paths.save(rows, "reports/ranking.json"); return rows }
     public static func saved() -> [StockReport] { let d = Paths.file("reports/x").deletingLastPathComponent(); return ((try? FileManager.default.contentsOfDirectory(atPath: d.path)) ?? []).filter { $0.hasSuffix(".json") && $0 != "ranking.json" }.compactMap { Paths.load(StockReport.self, "reports/\($0)") }.sorted { $0.made > $1.made } }
 }
