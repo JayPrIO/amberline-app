@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+.tools/
+build/
+dist/
+bin/
+obj/
+*.log
+.env
+*.p12
+*.p8

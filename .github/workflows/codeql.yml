@@ -1,0 +1,44 @@
+# Security analysis. Findings appear under the repository's Security tab.
+name: CodeQL
+
+on:
+  push:
+    branches: ["**"]
+  schedule:
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write # uploads the findings
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: swift, os: macos-26, mode: manual }
+          - { language: csharp, os: ubuntu-latest, mode: none }
+          - { language: actions, os: ubuntu-latest, mode: none }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.mode }}
+      - if: matrix.language == 'swift'
+        run: swift build --product Groat
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

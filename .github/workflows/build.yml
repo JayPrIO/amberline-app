@@ -1,0 +1,135 @@
+# Every branch: compile, test, static analysis.
+# main, release, canary and version tags also build the installer and publish it to Releases. Names: scripts/version.sh.
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["[0-9]+.[0-9]+.[0-9]+"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !contains(fromJSON('["refs/heads/main", "refs/heads/release", "refs/heads/canary"]'), github.ref) && !startsWith(github.ref, 'refs/heads/release/') && !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+jobs:
+  compile:
+    name: Compile
+    # Branches in this repository are already covered by their own push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile the app and its tests
+        run: |
+          swift --version
+          ./build.sh Groat
+          ./build.sh groattest
+      - name: Reuse the bundled engines if nothing about them changed
+        id: engines
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/ai
+            build/engine
+          key: engines-${{ runner.arch }}-${{ hashFiles('Packaging/helpers.sh', 'Engine/**') }}
+      - name: Compile the backtest engine
+        if: steps.engines.outputs.cache-hit != 'true'
+        run: Packaging/helpers.sh --clean
+
+  test:
+    name: Test
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Version rules
+        run: scripts/version-test.sh
+      - name: Engines against saved reference results
+        run: |
+          ./build.sh groattest
+          .build/release/groattest
+
+  analyze:
+    name: Static analysis
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/analyze.sh
+
+  publish:
+    name: Publish
+    needs: [compile, test, analyze]
+    if: >-
+      github.event_name == 'push' && (
+        github.ref_type == 'tag' ||
+        github.ref_name == 'main' ||
+        github.ref_name == 'canary' ||
+        github.ref_name == 'release' ||
+        startsWith(github.ref_name, 'release/'))
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: write # creates the release and its tag
+    # One at a time, so two builds never take the same number.
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # needs every tag, and main, to work out the version
+          persist-credentials: false
+      - name: Work out the version
+        id: version
+        env:
+          KIND: ${{ github.ref_type }}
+          NAME: ${{ github.ref_name }}
+        run: |
+          git fetch --quiet --tags --force origin
+          scripts/version.sh "$KIND" "$NAME" | tee -a "$GITHUB_OUTPUT"
+      - name: Reuse the bundled engines
+        id: engines
+        if: steps.version.outputs.channel != 'stable' # stable versions are always built from scratch
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/ai
+            build/engine
+          key: engines-${{ runner.arch }}-${{ hashFiles('Packaging/helpers.sh', 'Engine/**') }}
+      - name: Build the bundled engines
+        if: steps.engines.outputs.cache-hit != 'true'
+        run: Packaging/helpers.sh --clean
+      - name: Build the installer
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./package.sh
+      - name: Check that it installs and starts
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: scripts/smoke.sh "dist/Groat-$VERSION.dmg" "$VERSION"
+      - name: Publish to Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          CHANNEL: ${{ steps.version.outputs.channel }}
+          PREVIOUS: ${{ steps.version.outputs.previous }}
+        run: scripts/publish.sh

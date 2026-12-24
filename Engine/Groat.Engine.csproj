@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><AssemblyName>groat-engine</AssemblyName><RootNamespace>Groat</RootNamespace>
+    <RuntimeIdentifier>osx-arm64</RuntimeIdentifier><SelfContained>true</SelfContained><ErrorOnDuplicatePublishOutputFiles>false</ErrorOnDuplicatePublishOutputFiles><ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained><InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages><DebugType>none</DebugType><Nullable>disable</Nullable><NoWarn>$(NoWarn);CS0618</NoWarn><GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <LeanDir Condition="'$(LeanDir)'==''">../../vendor/Lean</LeanDir>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="$(LeanDir)/Launcher/QuantConnect.Lean.Launcher.csproj" /></ItemGroup>
+</Project>

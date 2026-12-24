@@ -1,0 +1,22 @@
+import Foundation
+
+public struct Instrument: Sendable, Identifiable, Hashable { public var id: String { ticker }; public var ticker, name, feed, flag: String; public init(_ t: String, _ n: String, _ f: String, _ g: String) { ticker = t; name = n; feed = f; flag = g } }
+public enum Markets {
+    public static let indices = [("SPX", "S&P 500", "^GSPC", "🇺🇸"), ("CCMP", "Nasdaq Composite", "^IXIC", "🇺🇸"), ("NDX", "Nasdaq 100", "^NDX", "🇺🇸"), ("INDU", "Dow Jones Industrial", "^DJI", "🇺🇸"), ("RTY", "Russell 2000", "^RUT", "🇺🇸"), ("VIX", "CBOE Volatility", "^VIX", "🇺🇸"), ("DAX", "DAX", "^GDAXI", "🇩🇪"), ("UKX", "FTSE 100", "^FTSE", "🇬🇧"), ("N225", "Nikkei 225", "^N225", "🇯🇵"), ("HSI", "Hang Seng", "^HSI", "🇭🇰"), ("KOSPI", "KOSPI Composite", "^KS11", "🇰🇷")].map { Instrument($0, $1, $2, $3) }
+    public static let crypto = [("BTCUSD", "Bitcoin", "BTC-USD", "₿"), ("ETHUSD", "Ethereum", "ETH-USD", "Ξ"), ("SOLUSD", "Solana", "SOL-USD", "◎"), ("XRPUSD", "XRP", "XRP-USD", "✕")].map { Instrument($0, $1, $2, $3) }
+    public static let macro = [("GC1", "Gold, $/oz", "GC=F", "Au"), ("CL1", "WTI crude, $/bbl", "CL=F", "Oi"), ("USGG10YR", "US 10Y yield, %", "^TNX", "🇺🇸"), ("DXY", "US Dollar Index", "DX-Y.NYB", "🇺🇸"), ("EURUSD", "Euro / dollar", "EURUSD=X", "🇪🇺"), ("USDJPY", "Dollar / yen", "JPY=X", "🇯🇵"), ("SI1", "Silver, $/oz", "SI=F", "Ag")].map { Instrument($0, $1, $2, $3) }
+    public static let countries = ["USA": "^GSPC", "CAN": "^GSPTSE", "MEX": "^MXX", "BRA": "^BVSP", "GBR": "^FTSE", "DEU": "^GDAXI", "FRA": "^FCHI", "ESP": "^IBEX", "ITA": "FTSEMIB.MI", "NLD": "^AEX", "BEL": "^BFX", "CHE": "^SSMI", "SWE": "^OMX", "DNK": "^OMXC25", "NOR": "OBX.OL", "FIN": "^OMXH25", "POL": "WIG20.WA", "AUT": "^ATX", "PRT": "PSI20.LS", "GRC": "GD.AT", "TUR": "XU100.IS", "ISR": "^TA125.TA", "SAU": "^TASI.SR", "EGY": "^CASE30", "ZAF": "^J203.JO", "IND": "^NSEI", "CHN": "000001.SS", "JPN": "^N225", "KOR": "^KS11", "TWN": "^TWII", "AUS": "^AXJO", "NZL": "^NZ50", "MYS": "^KLSE", "IDN": "^JKSE", "THA": "^SET.BK", "PHL": "PSEI.PS", "VNM": "^VNINDEX.VN"]
+    static let alias: [String: String] = Dictionary(uniqueKeysWithValues: (indices + crypto + macro).map { ($0.ticker, $0.feed) }).merging(["BTC": "BTC-USD", "ETH": "ETH-USD", "SOL": "SOL-USD", "XRP": "XRP-USD"]) { a, _ in a }
+    public static func feed(_ t: String) -> String { alias[t.uppercased()] ?? t.uppercased() }
+    public static func kind(_ t: String) -> String { crypto.contains { $0.ticker == t } ? "Crypto" : ["GC1", "SI1", "CL1"].contains(t) ? "Commodities" : macro.contains { $0.ticker == t } ? "Macro" : "Equities" }
+
+    /// Official 10-year yield; a daily close. The key never appears in an error.
+    public static func fred(_ key: String) async throws -> Quote { do {
+        let v = try await Net.json("https://api.stlouisfed.org/fred/series/observations", ["series_id": "DGS10", "api_key": key, "file_type": "json", "sort_order": "desc", "limit": "10"])["observations"].array.filter { $0["value"].double != nil }; guard v.count > 1, let a = v[0]["value"].double, let b = v[1]["value"].double, let d = v[0]["date"].string else { throw FeedError("") }
+        return Quote(symbol: "USGG10YR", name: "US 10Y yield", last: a, chg: a - b, pct: (a - b) / b * 100, ts: Double(Day.time(d)), source: "FRED") } catch { throw FeedError("FRED did not accept the request. Check the key in Settings.") } }
+    /// Real-time US stock prices with a free Finnhub key.
+    public static func finnhub(_ s: [String], _ key: String) async -> [String: Quote] { let r = await Net.each(s, width: 3) { x -> Quote? in let j = try await Net.json("https://finnhub.io/api/v1/quote", ["symbol": x], headers: ["X-Finnhub-Token": key]); guard let c = j["c"].double, c > 0, let d = j["d"].double, let p = j["dp"].double, let t = j["t"].double else { return nil }; return Quote(symbol: x, last: c, chg: d, pct: p, ts: t, source: "Finnhub") }; return Dictionary(r.compactMap { $0 }.map { ($0.symbol, $0) }) { a, _ in a } }
+
+    public struct Country: Sendable, Identifiable { public var id: String { iso + name }; public var iso, name: String, rings: [[(Double, Double)]] }
+    public static let world: [Country] = { guard let d = try? Data(contentsOf: Paths.resources.appendingPathComponent("world.json")), let j = try? JSON(data: d) else { return [] }; return j.array.map { c in Country(iso: c["iso"].string ?? "", name: c["name"].string ?? "", rings: c["rings"].array.map { r in let v = r.array.compactMap(\.double); return stride(from: 0, to: v.count - 1, by: 2).map { (v[$0], v[$0 + 1]) } }) } }()
+}
