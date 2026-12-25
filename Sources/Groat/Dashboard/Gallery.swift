@@ -78,13 +78,13 @@ struct GalleryCard: View {
                     HStack {
                         Text(i.title).font(T.mono(12.5, .semibold)).foregroundStyle(T.white)
                         Spacer(minLength: 4)
-                        Text(added > 0 ? "Added" : there ? "On this page" : i.code).font(T.mono(10)).foregroundStyle(added > 0 ? T.up : T.dim)
+                        Text(added > 0 ? "Added  \(i.code)" : there ? "✓ \(i.code)" : i.code).font(T.mono(10)).foregroundStyle(added > 0 ? T.up : T.dim)
                     }
                     Text(i.about).font(T.mono(11)).foregroundStyle(T.dim).multilineTextAlignment(.leading).lineLimit(2, reservesSpace: true)
                 }
             }
             .padding(10).background(hover ? Color(0x171C1D) : T.panel).overlay(Rectangle().strokeBorder(hover ? T.gold.opacity(0.7) : T.line)).contentShape(Rectangle())
         }
-        .buttonStyle(.plain).onHover { hover = $0 }.accessibilityLabel("Add \(i.title). \(i.about)")
+        .buttonStyle(.plain).onHover { hover = $0 }.help(there ? "Already on this page. Click to add another." : "").accessibilityLabel("Add \(i.title). \(i.about)")
     }
 }

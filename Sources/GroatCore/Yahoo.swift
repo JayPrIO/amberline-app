@@ -42,7 +42,7 @@ public actor Yahoo {
         let miss = s.filter { out[$0] == nil }; if retry, !miss.isEmpty, let m = try? await quotes(miss, retry: false) { out.merge(m) { a, _ in a } }
         return out }
 
-    public struct Chart: Sendable { public var candles: [Candle], splits: [(t: Int, ratio: Double)], currency: String, tz: Int, name: String }
+    public struct Chart: Sendable { public var candles: [Candle], splits: [(t: Int, ratio: Double)], currency: String, tz: Int, name: String, official: (t: Int, price: Double)? }
     public nonisolated func chart(_ s: String, range: String? = nil, from: Int? = nil, interval: String = "1d", adjusted: Bool = true) async throws -> Chart {
         var q = ["interval": interval, "events": "div,splits", "includePrePost": "false"]; if let from { q["period1"] = "\(from)"; q["period2"] = "\(Int(Date().timeIntervalSince1970) + 86400)" } else { q["range"] = range ?? "1y" }
         guard let e = s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) else { throw FeedError("Unknown symbol") }
@@ -52,14 +52,35 @@ public actor Yahoo {
             let k = adjusted && i < adj.count ? (adj[i].double ?? C) / C : 1, day = interval == "1d" ? (t + tz) / 86400 * 86400 : t      // daily bars are stamped with their exchange-local date
             let b = Candle(t: day, o: O * k, h: H * k, l: L * k, c: C * k, v: v[i].double ?? 0); guard b.sane else { continue }; if out.last?.t == day { out[out.count - 1] = b } else { out.append(b) } }
         guard !out.isEmpty else { throw FeedError("No prices found for \(s)") }
-        return Chart(candles: out, splits: r["events"]["splits"].dict.values.compactMap { a in guard let t = a["date"].int, let n = a["numerator"].double, let d = a["denominator"].double, d > 0 else { return nil }; return (t, n / d) }.sorted { $0.t < $1.t }, currency: r["meta"]["currency"].string ?? "USD", tz: tz, name: r["meta"]["shortName"].string ?? s) }
+        return Chart(candles: out, splits: r["events"]["splits"].dict.values.compactMap { a in guard let t = a["date"].int, let n = a["numerator"].double, let d = a["denominator"].double, d > 0 else { return nil }; return (t, n / d) }.sorted { $0.t < $1.t }, currency: r["meta"]["currency"].string ?? "USD", tz: tz, name: r["meta"]["shortName"].string ?? s, official: r["meta"]["regularMarketTime"].int.flatMap { t in r["meta"]["regularMarketPrice"].double.map { (t, $0) } }) }
 
     /// Daily candles with any session Yahoo dropped in the last month rebuilt from hourly bars. Returns the rebuilt days too.
     public nonisolated func daily(_ s: String, from: Int, adjusted: Bool = true, repair: Bool = true) async throws -> (candles: [Candle], rebuilt: [Int], splits: [(t: Int, ratio: Double)]) {
-        let d = try await chart(s, from: from, adjusted: adjusted); guard repair, let h = try? await chart(s, range: "1mo", interval: "1h") else { return (d.candles, [], d.splits) }
-        let have = Set(d.candles.map(\.t)), first = d.candles[0].t, g = Dictionary(grouping: h.candles) { ($0.t + h.tz) / 86400 * 86400 }.filter { !have.contains($0.key) && $0.key > first }
-        let add = g.map { t, x in Candle(t: t, o: x.first!.o, h: x.map(\.h).max()!, l: x.map(\.l).min()!, c: x.last!.c, v: x.reduce(0) { $0 + $1.v }) }
-        return ((d.candles + add).sorted { $0.t < $1.t }, add.map(\.t).sorted(), d.splits) }
+        let d = try await chart(s, from: from, adjusted: adjusted)
+        guard repair else { return (d.candles, [], d.splits) }
+        let r = await repaired(d, s)
+        return (r.candles, r.rebuilt, d.splits)
+    }
+    /// A daily chart with recent missing sessions filled in.
+    nonisolated func repaired(_ d: Chart, _ s: String) async -> (candles: [Candle], rebuilt: [Int]) {
+        guard let h = try? await chart(s, range: "1mo", interval: "1h") else { return (d.candles, []) }
+        let add = Self.rebuild(missingFrom: d.candles, hourly: h.candles, tz: h.tz, official: h.official)
+        return ((d.candles + add).sorted { $0.t < $1.t }, add.map(\.t))
+    }
+    /// Daily candles for the days that `daily` lacks, made from hourly ones.
+    /// Yahoo adds an extra bar that starts at the closing bell and can hold after-hours trades, so bars out of step with the first are ignored.
+    /// `official` is the latest regular price and its time. It is the true close of the latest day.
+    public static func rebuild(missingFrom daily: [Candle], hourly: [Candle], tz: Int, official: (t: Int, price: Double)?) -> [Candle] {
+        guard let first = daily.first?.t else { return [] }
+        let have = Set(daily.map(\.t))
+        func day(_ t: Int) -> Int { (t + tz) / 86400 * 86400 }
+        return Dictionary(grouping: hourly) { day($0.t) }.filter { $0.key > first && !have.contains($0.key) }.map { t, all in
+            let bars = all.filter { ($0.t - all[0].t) % 3600 == 0 }
+            var c = Candle(t: t, o: bars[0].o, h: bars.map(\.h).max()!, l: bars.map(\.l).min()!, c: bars.last!.c, v: bars.reduce(0) { $0 + $1.v })
+            if let official, day(official.t) == t, official.price > 0 { c.c = official.price; c.h = max(c.h, c.c); c.l = min(c.l, c.c) }
+            return c
+        }.sorted { $0.t < $1.t }
+    }
 
     static let items = ["revenue": "TotalRevenue", "gross": "GrossProfit", "operating": "OperatingIncome", "net": "NetIncome", "eps": "DilutedEPS", "shares": "DilutedAverageShares", "ocf": "OperatingCashFlow", "capex": "CapitalExpenditure", "equity": "StockholdersEquity", "assets": "TotalAssets", "cash": "CashAndCashEquivalents", "debt": "TotalDebt"]
     public nonisolated func annual(_ s: String) async throws -> [Year] {

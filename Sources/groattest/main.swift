@@ -95,6 +95,7 @@ section("price alerts", priceAlertTests)
 section("studies", studyTests)
 section("dashboards", dashboardTests)
 section("market hours", hoursTests)
+section("missing days", rebuildTests)
 section("report checks") {
     func f(_ i: String, _ l: String, _ t: String) -> Fact { Fact(id: i, label: l, text: t, source: "", link: nil) }; let F = [f("F1", "Revenue, latest full year to 2026-01-31", "$215.9B"), f("F2", "Gross margin", "71.1%"), f("F3", "Price to earnings", "28.7"), f("F4", "Operating margin", "60.4% (DOWN from 62.4% the year before)"), f("F5", "Analysts expect revenue growth, this fiscal year", "19.4%")]
     let good: [(String, [String])] = [("Revenue reached $215.9 billion.", ["F1"]), ("Revenue was $216B with a 71% margin.", ["F1", "F2"]), ("It trades at 28.7 times earnings.", ["F3"]), ("Margins are high.", ["F2"]), ("Operating margin fell to 60.4%.", ["F4"]), ("Growth of 19.4% this fiscal year.", ["F5"])], bad: [(String, [String])] = [("Revenue reached $300B.", ["F1"]), ("Margin is 75.0%.", ["F2"]), ("Revenue was $215.9B.", ["F2"]), ("It is great.", []), ("Margin is 28.7%.", ["F3"]), ("Growth of 65% helps.", ["F1"]), ("Revenue was $215.9M.", ["F1"]), ("Operating margin expanded to 60.4%.", ["F4"]), ("Growth of 19.4% next fiscal year.", ["F5"])]

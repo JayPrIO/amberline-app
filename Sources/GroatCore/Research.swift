@@ -44,7 +44,7 @@ public enum Research {
         return o }
 
     public static func company(_ s: String, contact: String?) async throws -> Company {
-        let now = Int(Date().timeIntervalSince1970), px = try await Yahoo.shared.chart(s, from: now - 5 * 365 * 86400, adjusted: false); var ys: [Year] = [], fl: [Filing] = [], src = "Yahoo, last 4 years", note: String?
+        let now = Int(Date().timeIntervalSince1970); var px = try await Yahoo.shared.chart(s, from: now - 5 * 365 * 86400, adjusted: false); px.candles = await Yahoo.shared.repaired(px, s).candles; var ys: [Year] = [], fl: [Filing] = [], src = "Yahoo, last 4 years", note: String?
         if let who = contact, who.contains("@") { do { let c = try await cik(s, who), f = try await sec(String(format: "https://data.sec.gov/api/xbrl/companyfacts/CIK%010d.json", c), who)["facts"], all = try await Yahoo.shared.chart(s, from: now - 15 * 365 * 86400).splits
             ys = annual(f, splits: all, cik: c); fl = (try? await filings(c, f, who)) ?? []; src = "SEC filings" } catch { note = "SEC data was not available (\(error.localizedDescription)), so this is Yahoo's." } }
         if ys.isEmpty { ys = try await Yahoo.shared.annual(s); src = "Yahoo, last 4 years" }; ys = ratios(ys); var val: [Val] = []

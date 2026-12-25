@@ -52,6 +52,37 @@ import SwiftUI
         fflush(stdout)
     }
 
+    /// The pictures of the dashboard and alerts in the documentation, taken from the real window.
+    static func docs(_ dir: String) async {
+        let d = Desk.shared, b = d.boards
+        func snap(_ name: String) {
+            guard let v = NSApp.windows.first(where: { $0.isVisible && $0.frame.width > 600 })?.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: r)
+            try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        }
+        d.priceAlerts = [PriceAlert("NVDA", .above, 150, note: "above November's low"), PriceAlert("BTCUSD", .below, 45000), PriceAlert("TSLA", .downToday, 5, repeats: true)]
+        d.page = .dashboard
+        d.wantPrices()
+        try? await Task.sleep(for: .seconds(6))
+        snap("dashboard")
+        if let w = b.board.widgets.first(where: { $0.kind == .quote }) {      // held halfway to its new place
+            b.begin(w, .move, at: .zero)
+            b.drag(to: CGPoint(x: -330, y: 190), cell: CGSize(width: 106, height: BoardGrid.row))
+            try? await Task.sleep(for: .seconds(1))
+            snap("dashboard-move")
+            b.drag = nil
+        }
+        await save(Gallery(), CGSize(width: 930, height: 660), wait: 1, to: "\(dir)/gallery.png")
+        b.open(.company)
+        d.wantPrices()
+        try? await Task.sleep(for: .seconds(8))
+        snap("dashboard-company")
+        d.page = .alerts
+        try? await Task.sleep(for: .seconds(2))
+        snap("alerts")
+        if let x = b.all.last, b.all.count > 1 { b.delete(x.id) }
+    }
+
     /// Every widget at its smallest, normal and a large size, side by side.
     static func widgets(_ dir: String, _ only: [String]) async {
         let col: CGFloat = 1290 / 12, row = BoardGrid.row
@@ -141,6 +172,7 @@ import SwiftUI
 
         for (s, want) in [("ko", "KO"), ("btc", "BTCUSD")] { _ = d.command(s); say("typing \(s) selects it", b.board.ticker(.gold) == want && d.page == .dashboard, b.board.ticker(.gold)) }
         _ = d.command("NVDA OMON"); say("NVDA OMON shows the options chain", b.spotlight?.kind == .options && b.spotlight?.ticker == "NVDA")
+        for k in WidgetKind.allCases where !Page.allCases.contains(where: { $0.code == k.info.code }) { b.spotlight = nil; _ = d.command(k.info.code); if b.spotlight?.kind != k { say("\(k.info.code) opens \(k.info.title)", false) } }
         _ = d.command("ECO"); say("ECO shows the calendar", b.spotlight?.kind == .economy)
         d.visit(.dashboard); say("the sidebar goes back", b.spotlight == nil)
         let was = d.priceAlerts.count

@@ -49,6 +49,9 @@ func gridTests() {
 }
 
 func dashboardTests() {
+    // FA and RPT are pages, and pages come first. Any other clash would make the widget unreachable by its code.
+    let tickers = Set(Screener.universe.map(\.s)), clash = WidgetKind.allCases.map(\.info.code).filter { tickers.contains($0) && $0 != "FA" && $0 != "RPT" }
+    ok("no widget's code is also a US ticker", clash.isEmpty && !tickers.isEmpty, clash.joined(separator: " "))
     ok("every widget has its own code and a fitting size", Set(WidgetKind.allCases.map(\.info.code)).count == WidgetKind.allCases.count && WidgetKind.allCases.allSatisfy { let i = $0.info; return i.size.w >= i.least.w && i.size.h >= i.least.h && i.size.w <= 12 && !i.about.isEmpty }, "\(WidgetKind.allCases.count) widgets")
     for t in Template.allCases {
         let d = t.make(), r = d.widgets.map(\.rect), apart = r.indices.allSatisfy { i in r.indices.allSatisfy { i == $0 || !r[i].overlaps(r[$0]) } }
@@ -62,6 +65,20 @@ func dashboardTests() {
     let back = before.keeping(later); ok("undo restores the layout, not old notes or tickers", back.widgets.map(\.rect) == before.widgets.map(\.rect) && back.widgets[0].choices.text == "new note" && back.tickers["gold"] == "KO")
     d.tickers["gold"] = "AMD"; var own = BoardWidget(.quote, link: nil, ticker: "KO"); ok("colours share a ticker, others keep their own", d.ticker(for: new) == "AMD" && d.ticker(for: own) == "KO"); own.link = .blue; ok("and can switch", d.ticker(for: own) == "BTCUSD")
     ok("asks for the prices it needs", d.wanted.isSuperset(of: ["AMD", "NVDA", "BTCUSD", "XLK"]) && !d.wanted.contains("ZC=F"))
+}
+
+/// Nvidia on 24 December 2026, a half day that Yahoo's daily history left out. The last hourly bar holds after-hours trades.
+func rebuildTests() {
+    func at(_ s: String) -> Int { Int(ISO8601DateFormatter().date(from: s)!.timeIntervalSince1970) }
+    func bar(_ s: String, _ c: Double, _ v: Double = 1) -> Candle { Candle(t: at(s), o: c, h: c + 0.1, l: c - 0.1, c: c, v: v) }
+    let daily = [bar("2026-12-22T00:00:00Z", 134.93), bar("2026-12-23T00:00:00Z", 140.81)]
+    let hourly = [bar("2026-12-23T20:30:00Z", 140.72), bar("2026-12-24T14:30:00Z", 142.57), bar("2026-12-24T15:30:00Z", 143.18), bar("2026-12-24T16:30:00Z", 142.37), bar("2026-12-24T17:30:00Z", 141.80), bar("2026-12-24T18:00:00Z", 140.85)]
+    let r = Yahoo.rebuild(missingFrom: daily, hourly: hourly, tz: -18000, official: (at("2026-12-24T18:00:01Z"), 141.83))
+    ok("a missing day gets its official close", r.count == 1 && r[0].t == at("2026-12-24T00:00:00Z") && r[0].c == 141.83 && r[0].o == 142.57, "\(r.first?.c ?? 0)")
+    ok("after-hours trades are left out", near(r[0].l, 141.70, 1e-9) && r[0].v == 4, "\(r[0].l)")
+    let older = Yahoo.rebuild(missingFrom: daily, hourly: hourly, tz: -18000, official: (at("2026-12-28T15:00:00Z"), 150))
+    ok("an older missing day ends with its last regular bar", older.count == 1 && older[0].c == 141.80)
+    ok("days that are there are not touched", Yahoo.rebuild(missingFrom: daily + [bar("2026-12-24T00:00:00Z", 1)], hourly: hourly, tz: -18000, official: nil).isEmpty)
 }
 
 func hoursTests() {
