@@ -11,11 +11,16 @@ enum T {
 }
 
 /// Content is type-erased on purpose: deeply nested generic views overflow the stack of SwiftUI's render thread.
+struct BareKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { /// Set inside dashboard widgets, which have a frame of their own.
+    var bare: Bool { get { self[BareKey.self] } set { self[BareKey.self] = newValue } } }
 struct Panel: View {
+    @Environment(\.bare) private var bare
     let title: String, sub: String, pad: Bool, actions: AnyView?, content: AnyView
     init(title: String, sub: String = "", pad: Bool = false, @ViewBuilder actions: () -> some View, @ViewBuilder content: () -> some View) { self.title = title; self.sub = sub; self.pad = pad; self.actions = AnyView(actions()); self.content = AnyView(content()) }
     init(_ t: String, sub: String = "", pad: Bool = false, @ViewBuilder content: () -> some View) { title = t; self.sub = sub; self.pad = pad; actions = nil; self.content = AnyView(content()) }
-    var body: some View {
+    var body: some View { if bare { VStack(spacing: 0) { if let actions { HStack { Spacer(); actions }.padding(4) }; content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) } } else { framed } }
+    private var framed: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) { Rectangle().fill(T.mark).frame(width: 8, height: 8); Text(title.uppercased()).font(T.mono(12, .semibold)).foregroundStyle(T.white).lineLimit(1).layoutPriority(1).accessibilityAddTraits(.isHeader); Text(sub).font(T.mono(11)).foregroundStyle(T.dim).lineLimit(1).truncationMode(.tail); Spacer(minLength: 4); actions }.padding(.horizontal, 9).frame(minHeight: 27).background(T.head)
             content.padding(pad ? 10 : 0).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -46,9 +51,11 @@ struct Col { var title: String, w: CGFloat?, left = false; init(_ t: String, _ w
 struct Cell { var s: String, c: Color, bg: Color?, bold = false; init(_ s: String, _ c: Color = T.amber, bg: Color? = nil, bold: Bool = false) { self.s = s; self.c = c; self.bg = bg; self.bold = bold } }
 struct Row: Identifiable { var id: String, cells: [Cell], tap: (() -> Void)?, on = false; init(_ id: String, _ c: [Cell], on: Bool = false, tap: (() -> Void)? = nil) { self.id = id; cells = c; self.tap = tap; self.on = on } }
 struct DataTable: View { let cols: [Col]; let rows: [Row]; var empty = "Nothing here yet."; var scroll = true; var height: CGFloat = 21
+    /// The row to bring into view when the table appears.
+    var focus: String?
     var body: some View { VStack(spacing: 0) {
         HStack(spacing: 0) { ForEach(cols.indices, id: \.self) { i in cell(Cell(cols[i].title, T.dim), i) } }.frame(height: 20).accessibilityHidden(true)
-        if rows.isEmpty { Caption(empty).frame(maxWidth: .infinity, alignment: .leading) } else if scroll { ScrollView { list }.scrollIndicators(.never) } else { list } } }
+        if rows.isEmpty { Caption(empty).frame(maxWidth: .infinity, alignment: .leading) } else if scroll { ScrollViewReader { p in ScrollView { list }.scrollIndicators(.never).onAppear { if let focus { p.scrollTo(focus, anchor: .center) } } } } else { list } } }
     var list: some View { LazyVStack(spacing: 0) { ForEach(rows) { r in RowView(row: r, table: self) } } }
     func cell(_ c: Cell, _ i: Int) -> some View { let k = cols[i]; return Text(c.s).font(T.mono(11.5, c.bold ? .semibold : .regular)).monospacedDigit().foregroundStyle(c.c).lineLimit(1).truncationMode(.tail).padding(.horizontal, 6).frame(minWidth: k.w ?? 60, maxWidth: k.w ?? .infinity, maxHeight: .infinity, alignment: k.left ? .leading : .trailing).background(c.bg ?? .clear) }
     struct RowView: View { let row: Row, table: DataTable; @Local private var hover = false

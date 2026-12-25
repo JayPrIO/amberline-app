@@ -3,6 +3,8 @@ import Foundation
 public struct Quote: Codable, Sendable, Equatable {
     public var symbol: String, name: String, last, chg, pct, ts: Double, delay: Int, source: String
     public var cap, pe, d50, d200, high52, volume, avgVolume: Double?
+    public var open, high, low, low52, bid, ask, before, later, laterPct: Double?, early: Bool?      // `later` is the price outside market hours, `early` when that is before the open
+    public var kind, currency: String?
     public init(symbol: String, name: String = "", last: Double, chg: Double, pct: Double, ts: Double, delay: Int = 0, source: String) { self.symbol = symbol; self.name = name; self.last = last; self.chg = chg; self.pct = pct; self.ts = ts; self.delay = delay; self.source = source }
 }
 
@@ -19,7 +21,7 @@ public actor Yahoo {
             for h in ["query1", "query2"] { if let d = try? await Net.data(URL(string: "https://\(h).finance.yahoo.com/v1/test/getcrumb")!, session: s), let c = String(data: d, encoding: .utf8), !c.isEmpty, c.count < 40, !c.contains("<") { return c } }
             throw FeedError("Yahoo did not accept the connection") }
         signing = t; defer { signing = nil }; let c = try await t.value; crumb = c; return c }
-    private func signed(_ u: String, _ q: [String: String]) async throws -> JSON {
+    func signed(_ u: String, _ q: [String: String]) async throws -> JSON {
         for k in 0..<2 { var q = q; q["crumb"] = try await token()
             do { return try JSON(data: await Net.data(Net.url(u, q), session: ses)) } catch { if k == 1 { throw error }; crumb = nil; ses = Self.fresh() } }
         throw FeedError("Yahoo is unavailable") }
@@ -32,7 +34,11 @@ public actor Yahoo {
             for q in try await signed("https://query1.finance.yahoo.com/v7/finance/quote", ["symbols": part.joined(separator: ",")])["quoteResponse"]["result"].array {
                 guard let k = q["symbol"].string, let p = q["regularMarketPrice"].double, let c = q["regularMarketChange"].double, let r = q["regularMarketChangePercent"].double, let t = q["regularMarketTime"].double else { continue }
                 var x = Quote(symbol: k, name: q["shortName"].string ?? k, last: p, chg: c, pct: r, ts: t, delay: q["exchangeDataDelayedBy"].int ?? 0, source: "Yahoo")
-                x.cap = q["marketCap"].double; x.pe = q["trailingPE"].double; x.d50 = q["fiftyDayAverage"].double; x.d200 = q["twoHundredDayAverage"].double; x.high52 = q["fiftyTwoWeekHigh"].double; x.volume = q["regularMarketVolume"].double; x.avgVolume = q["averageDailyVolume3Month"].double; out[k] = x } }
+                x.cap = q["marketCap"].double; x.pe = q["trailingPE"].double; x.d50 = q["fiftyDayAverage"].double; x.d200 = q["twoHundredDayAverage"].double; x.high52 = q["fiftyTwoWeekHigh"].double; x.volume = q["regularMarketVolume"].double; x.avgVolume = q["averageDailyVolume3Month"].double
+                x.open = q["regularMarketOpen"].double; x.high = q["regularMarketDayHigh"].double; x.low = q["regularMarketDayLow"].double; x.low52 = q["fiftyTwoWeekLow"].double; x.before = q["regularMarketPreviousClose"].double
+                x.bid = q["bid"].double.flatMap { $0 > 0 ? $0 : nil }; x.ask = q["ask"].double.flatMap { $0 > 0 ? $0 : nil }; x.kind = q["quoteType"].string; x.currency = q["currency"].string
+                if let state = q["marketState"].string, state != "REGULAR" { let k = state == "PRE" ? "pre" : "post"; x.early = state == "PRE"; x.later = q[k + "MarketPrice"].double; x.laterPct = q[k + "MarketChangePercent"].double }
+                out[k] = x } }
         let miss = s.filter { out[$0] == nil }; if retry, !miss.isEmpty, let m = try? await quotes(miss, retry: false) { out.merge(m) { a, _ in a } }
         return out }
 

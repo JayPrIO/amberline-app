@@ -90,6 +90,11 @@ section("bad data") {
     ok("other currencies are named", Fmt.money(3.81e12, "TWD") == "TWD 3.81T" && Fmt.money(-2e9, "EUR") == "EUR -2.0B" && Fmt.money(-2e9) == "-$2.0B" && Fmt.money(5e9, "USD") == "$5.0B" && Fmt.cash(327.35, "TWD") == "TWD 327.35")
 }
 section("research", researchTests)
+section("grid", gridTests)
+section("price alerts", priceAlertTests)
+section("studies", studyTests)
+section("dashboards", dashboardTests)
+section("market hours", hoursTests)
 section("report checks") {
     func f(_ i: String, _ l: String, _ t: String) -> Fact { Fact(id: i, label: l, text: t, source: "", link: nil) }; let F = [f("F1", "Revenue, latest full year to 2026-01-31", "$215.9B"), f("F2", "Gross margin", "71.1%"), f("F3", "Price to earnings", "28.7"), f("F4", "Operating margin", "60.4% (DOWN from 62.4% the year before)"), f("F5", "Analysts expect revenue growth, this fiscal year", "19.4%")]
     let good: [(String, [String])] = [("Revenue reached $215.9 billion.", ["F1"]), ("Revenue was $216B with a 71% margin.", ["F1", "F2"]), ("It trades at 28.7 times earnings.", ["F3"]), ("Margins are high.", ["F2"]), ("Operating margin fell to 60.4%.", ["F4"]), ("Growth of 19.4% this fiscal year.", ["F5"])], bad: [(String, [String])] = [("Revenue reached $300B.", ["F1"]), ("Margin is 75.0%.", ["F2"]), ("Revenue was $215.9B.", ["F2"]), ("It is great.", []), ("Margin is 28.7%.", ["F3"]), ("Growth of 65% helps.", ["F1"]), ("Revenue was $215.9M.", ["F1"]), ("Operating margin expanded to 60.4%.", ["F4"]), ("Growth of 19.4% next fiscal year.", ["F5"])]
@@ -121,6 +126,7 @@ if only == "live" {
     await T("order flow, 40 s", { () async throws -> (Flow.State, Int) in let f = Flow(); await f.start(); try await Task.sleep(for: .seconds(40)); let s = await f.state(); await f.stop(); return (s, f.heat(step: 60, count: 60).count) }) { s, h in (s.mid != nil && s.down.isEmpty && s.walls.count == 2 && s.flow.count > 300 && h > 0 && !s.liqMap.isEmpty, "mid \(s.mid ?? 0) age \(Fmt.num(s.age)) walls \(s.walls.map { "\($0.price): \(Fmt.num($0.size, 0))" }) hours \(s.flow.count) signals \(s.flow.filter { $0.score > 0 }.count) levels \(s.levels.count) tape \(s.tape.count) map \(s.liqMap.count) down \(s.down)") }
     await T("liquidations", { await Exchanges.liquidations() }) { ($0.down.isEmpty && !$0.rows.isEmpty, "\($0.rows.count)") }
 }
+if only == "live" || only == "widgets" { await widgetLive() }
 print(fails == 0 ? "ALL PASS" : "\(fails) FAILED"); exit(fails == 0 ? 0 : 1)
 
 func researchTests() {

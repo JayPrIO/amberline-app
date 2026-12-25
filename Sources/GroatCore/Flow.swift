@@ -113,7 +113,7 @@ public enum Fmt {
     public static func stamp(_ t: Int) -> String { dhm.string(from: Date(timeIntervalSince1970: Double(t))) }
     public static func month(_ t: Int) -> String { my.string(from: Date(timeIntervalSince1970: Double(t))) }
     public static func date(_ t: Int) -> String { full.string(from: Date(timeIntervalSince1970: Double(t))) }
-    public static func num(_ x: Double?, _ n: Int = 2) -> String { guard var x, x.isFinite else { return "–" }; if abs(x) < 0.5 * pow(10, -Double(n)) { x = 0 }; return x.formatted(.number.precision(.fractionLength(n)).locale(Locale(identifier: "en_US"))) }
+    public static func num(_ x: Double?, _ n: Int = 2) -> String { guard var x, x.isFinite else { return "–" }; if abs(x) <= 0.5 * pow(10, -Double(n)) { x = 0 }; return x.formatted(.number.precision(.fractionLength(n)).locale(Locale(identifier: "en_US"))) }
     public static func price(_ x: Double?) -> String { guard let x else { return "–" }; return num(x, abs(x) < 10 ? 4 : 2) }
     public static func pct(_ x: Double?, _ n: Int = 1) -> String { guard let x, x.isFinite else { return "–" }; return (x > 0 ? "+" : "") + num(x * 100, n) + "%" }
     public static func share(_ x: Double?, _ n: Int = 1) -> String { guard let x, x.isFinite else { return "–" }; return num(x * 100, n) + "%" }

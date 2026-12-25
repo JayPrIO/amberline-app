@@ -54,7 +54,7 @@ public enum Research {
             val.append(Val(t: b.t, pe: (y["eps"] ?? 0) > 0 ? p / (y["eps"]! * fx) : nil, evs: (p * sh + ((y["debt"] ?? 0) - (y["cash"] ?? 0)) * fx) / (r * fx))) }
         var o = Company(symbol: s, name: px.name, made: Double(now), source: src, note: note, years: ys, filings: fl, candles: px.candles, valuation: val, moved: [], currency: books, priceCurrency: px.currency); if let old = Paths.load(Company.self, "research/\(s).json"), old.currency != nil { o.moved = moved(old, o) }; Paths.save(o, "research/\(s).json"); return o }
     /// Some exchanges quote in hundredths: London in pence, Johannesburg in cents, Tel Aviv in agorot.
-    static func major(_ c: String) -> (String, Double) { ["GBp": ("GBP", 0.01), "GBX": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ILA": ("ILS", 0.01)][c] ?? (c, 1) }
+    public static func major(_ c: String) -> (String, Double) { ["GBp": ("GBP", 0.01), "GBX": ("GBP", 0.01), "ZAc": ("ZAR", 0.01), "ILA": ("ILS", 0.01)][c] ?? (c, 1) }
     static func moved(_ a: Company, _ b: Company) -> [String] { var o: [String] = []; func add(_ n: String, _ x: Double?, _ y: Double?) { if let x, let y, x != 0, abs(y / x - 1) > 0.1 { o.append("\(n) \(Fmt.pct(y / x - 1, 0))") } }
         add("Price", a.price, b.price); add("P/E", a.valuation.last?.pe, b.valuation.last?.pe); add("EV/sales", a.valuation.last?.evs, b.valuation.last?.evs); return o }
 }

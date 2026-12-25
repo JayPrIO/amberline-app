@@ -15,7 +15,7 @@ No account. No tracking. No real orders.
 
 **[Download](https://github.com/JayPrIO/groat-app/releases)** · **[Documentation](https://groat.docs.jaypr.io/)** · **[Report a problem](https://github.com/JayPrIO/groat-app/issues)**
 
-<img src=".github/images/markets.png" alt="The Markets page: tables of world indices, stocks, crypto and currencies, a world map, a Bitcoin chart with simulated paths, and news headlines" width="100%">
+<img src=".github/images/dashboard.png" alt="A dashboard of widgets: a watchlist, a price chart, a quote, price alerts, news, world indices and the day's movers" width="100%">
 
 </div>
 
@@ -32,13 +32,14 @@ Or download the `.dmg` from the [releases page](https://github.com/JayPrIO/groat
 > [!NOTE]
 > macOS will probably block the first launch, because the app is not registered with Apple. Open **System Settings > Privacy & Security** and click **Open Anyway**. You only do this once.
 
-Then press `⌘K` and type `NVDA GP` for a chart, `NVDA FA` for financials, or `FLOW` for the order book.
+Then press `⌘K` and type `NVDA GP` for a chart, `NVDA OMON` for its options, `NVDA ALRT 130` for a price alert, or `FLOW` for the order book.
 
 ## What is inside
 
 | | Tool | What it does |
 |---|---|---|
-| **Markets** | Markets | World indices, your stocks, crypto, rates and currencies, with news and a map |
+| **Markets** | Dashboard | Your own pages, built from 47 widgets you can move, resize and link to a ticker |
+| | Markets | World indices, your stocks, crypto, rates and currencies, with news and a map |
 | | Charts | Two years of daily candles for any ticker Yahoo Finance knows |
 | **Crypto** | Order flow | Bitcoin's order book as a heatmap, large orders, funding and liquidations |
 | | Signals | Three indicators and a score, next to how often they have been right |
@@ -49,6 +50,17 @@ Then press `⌘K` and type `NVDA GP` for a chart, `NVDA FA` for financials, or `
 | | Screener | Filters over about 4,700 US stocks, and a map of the S&P 500 |
 | **Studies** | Backtests | Three Bitcoin strategies in QuantConnect's LEAN engine, on your Mac |
 | | Reports | Stock reports written by an AI model you choose |
+| **Anywhere** | Price alerts | A notification when a price reaches your level, while Groat is running |
+
+### Widgets
+
+Everything on a dashboard can follow one ticker: click a row in a watchlist, and the chart, news and financials change with it. Three colours let you follow three tickers at once.
+
+- **One ticker:** quote, chart, description, news, financials, earnings, analyst ratings, dividends, options chain, holders, fund holdings, peers, technicals, seasonality, volatility, risk, order book and trades
+- **Lists and markets:** watchlist, comparison, correlation, movers, sectors, market map, world map, indices, currencies, yield curve, commodities and crypto
+- **Calendars:** economic releases, company earnings and new listings
+- **Bitcoin:** forecast, order book heatmap, funding, liquidations, signals and the paper bot
+- **Yours:** portfolio, price alerts, alert log, AI reports, scanner, notes, market hours and a converter
 
 <table>
   <tr>
