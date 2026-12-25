@@ -36,8 +36,15 @@ section("signals") {
     let long = Array(btc.prefix(1500)), whole = Signals.confluence(long), wholeWaves = Signals.waves(long).trades; var changed = 0, compared = 0
     for n in stride(from: 700, to: 1500, by: 40) {
         let part = Array(long.prefix(n)), k = Signals.confluence(part), w = Signals.waves(part).trades; compared += n
-        changed += (0..<n).filter { k.score[$0] != whole.score[$0] || k.side[$0] != whole.side[$0] || k.squeeze[$0] != whole.squeeze[$0] || k.div[$0] != whole.div[$0] }.count
-        changed += zip(w, wholeWaves).filter { $0.t != $1.t || $0.side != $1.side || $0.entry != $1.entry || $0.stop != $1.stop || $0.targets != $1.targets }.count
+        for j in 0..<n {
+            let score = k.score[j] == whole.score[j], side = k.side[j] == whole.side[j]
+            let squeeze = k.squeeze[j] == whole.squeeze[j], div = k.div[j] == whole.div[j]
+            if !(score && side && squeeze && div) { changed += 1 }
+        }
+        for (a, b) in zip(w, wholeWaves) {
+            let start = a.t == b.t && a.side == b.side, prices = a.entry == b.entry && a.stop == b.stop
+            if !(start && prices && a.targets == b.targets) { changed += 1 }
+        }
     }
     ok("signals never change later", changed == 0 && compared > 20000, "\(changed) changed of \(compared) candles compared")
     // And a candle that is still forming, however wild, must not reach them.

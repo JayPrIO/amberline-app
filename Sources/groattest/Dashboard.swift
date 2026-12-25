@@ -50,7 +50,8 @@ func gridTests() {
 
 func dashboardTests() {
     // FA and RPT are pages, and pages come first. Any other clash would make the widget unreachable by its code.
-    let tickers = Set(Screener.universe.map(\.s)), clash = WidgetKind.allCases.map(\.info.code).filter { tickers.contains($0) && $0 != "FA" && $0 != "RPT" }
+    let tickers = Set(Screener.universe.map(\.s)), pages: Set<String> = ["FA", "RPT"]
+    let codes: [String] = WidgetKind.allCases.map(\.info.code), clash = codes.filter { tickers.contains($0) && !pages.contains($0) }
     ok("no widget's code is also a US ticker", clash.isEmpty && !tickers.isEmpty, clash.joined(separator: " "))
     ok("every widget has its own code and a fitting size", Set(WidgetKind.allCases.map(\.info.code)).count == WidgetKind.allCases.count && WidgetKind.allCases.allSatisfy { let i = $0.info; return i.size.w >= i.least.w && i.size.h >= i.least.h && i.size.w <= 12 && !i.about.isEmpty }, "\(WidgetKind.allCases.count) widgets")
     for t in Template.allCases {
@@ -90,7 +91,13 @@ func hoursTests() {
 
 func studyTests() {
     func d(_ c: [Double], from: Int = 0) -> [Candle] { c.enumerated().map { Candle(t: from + $0 * 86400, o: $1, h: $1, l: $1, c: $1, v: 1) } }
-    let wave = (0..<300).map { 100 + 10 * sin(Double($0) / 5) }, a = d(wave), twice = d(Array(wave.reduce(into: [100.0]) { x, _ in x.append(x.last! * (1 + 2 * (wave[x.count % 300] / wave[x.count - 1 < 1 ? 0 : (x.count - 1) % 300] - 1))) }.prefix(300)))
+    let wave: [Double] = (0..<300).map { (i: Int) -> Double in 100 + 10 * sin(Double(i) / 5) }
+    var doubled: [Double] = [100]
+    for i in 1..<300 {
+        let move: Double = wave[i] / wave[i - 1] - 1
+        doubled.append(doubled[i - 1] * (1 + 2 * move))
+    }
+    let a = d(wave), twice = d(doubled)
     ok("a series correlates fully with itself", near(Study.correlation(a, a) ?? 0, 1, 1e-9)); ok("too little shared history gives no answer", Study.correlation(a, d(wave, from: 900 * 86400)) == nil)
     ok("beta of double moves is 2", near(Study.risk(twice, market: a, days: 252)?.beta ?? 0, 2, 0.01), "\(Study.risk(twice, market: a, days: 252)?.beta ?? 0)")
     let flat = Study.volatility(d([Double](repeating: 5, count: 60)), 20, days: 252); ok("a flat price has no volatility", flat.count == 40 && flat.allSatisfy { $0.v == 0 }, "\(flat.count)")
@@ -129,18 +136,33 @@ func widgetLive() async {
         let t = Date(); do { let r = show(try await f()); ok(n, r.0, r.1 + String(format: "  %.1fs", -t.timeIntervalSinceNow)) } catch { ok(n, false, error.localizedDescription) }
     }
     let y = Yahoo.shared
-    await T("company", { try await y.security("NVDA") }) { s in (s.type == "EQUITY" && s.votes != nil && s.quarters.count == 4 && s.holders.count > 5 && !s.insiders.isEmpty && s.ratings.count > 10 && s.nextEarnings != nil && s.numbers.count > 40, "\(s.name), \(s.numbers.count) numbers, \(s.votes?.total ?? 0) votes, \(s.ratings[0].firm) \(s.ratings[0].to), next \(Day.string(Int(s.nextEarnings ?? 0)))") }
+    await T("company", { try await y.security("NVDA") }) { s in
+        let results = s.quarters.count == 4 && s.nextEarnings != nil && s.numbers.count > 40
+        let people = s.holders.count > 5 && !s.insiders.isEmpty && s.votes != nil && s.ratings.count > 10
+        let votes = s.votes?.total ?? 0, next = Day.string(Int(s.nextEarnings ?? 0)), rating = s.ratings.first.map { "\($0.firm) \($0.to)" } ?? "no rating"
+        return (s.type == "EQUITY" && results && people, "\(s.name), \(s.numbers.count) numbers, \(votes) votes, \(rating), next \(next)")
+    }
     await T("fund", { try await y.security("SPY") }) { s in (s.isFund && s.holdings.count > 5 && s.sectors.count > 8 && s.fee != nil, "\(s.name) fee \(s.fee ?? 0) \(s.holdings[0].name) \(s.holdings[0].share), assets \(Fmt.money(s.assets))") }
     for (t, k) in [("BTCUSD", "CRYPTOCURRENCY"), ("SPX", "INDEX"), ("EURUSD", "CURRENCY"), ("GC1", "FUTURE")] { await T(t, { try await y.security(t) }) { ($0.type == k && $0.numbers["low52"] != nil, "\($0.name) \($0.exchange) \($0.numbers.count) numbers") } }
     do { _ = try await y.security("NOTREAL9"); ok("a made-up ticker is refused", false) } catch { ok("a made-up ticker is refused", true, error.localizedDescription) }
     await T("options", { try await y.options("NVDA", expiry: nil) }) { ($0.calls.count > 20 && $0.puts.count > 20 && $0.price > 0, "\($0.expiries.count) dates, \($0.calls.count) calls, price \($0.price)") }
-    await T("options, later date", { () async throws -> (Int, OptionChain) in let a = try await y.options("SPY", expiry: nil), d = a.expiries[5]; return (d, try await y.options("SPY", expiry: d)) }) { d, c in (c.expiry == d && !c.calls.isEmpty, "\(Day.string(d)) \(c.calls.count)") }
+    await T("options, later date", { () async throws -> (Int, OptionChain) in
+        let a = try await y.options("SPY", expiry: nil), d: Int = a.expiries[5]
+        let later = try await y.options("SPY", expiry: d)
+        return (d, later)
+    }) { (d: Int, c: OptionChain) -> (Bool, String) in
+        let day = Day.string(d)
+        return (c.expiry == d && !c.calls.isEmpty, "\(day) \(c.calls.count)")
+    }
     await T("peers", { try await y.peers("NVDA") }) { ($0.count >= 3, $0.joined(separator: " ")) }
     await T("search", { try await y.find("bitcoin") }) { r in (r.contains { $0.ticker == "BTCUSD" }, r.map { "\($0.ticker) \($0.type)" }.joined(separator: ", ")) }
     await T("dividends", { try await y.dividends("KO") }) { ($0.count > 30, "\($0.count), last \(Day.string($0.last!.t)) \($0.last!.amount)") }
     // The source limits how often it can be read, so after many test runs it may refuse. That is not a fault in the app.
     if let week = try? await Economy.week() { ok("economic calendar", week.count > 10, "\(week.count), \(week[0].place) \(week[0].title)") } else { print("  not tested: economic calendar, its source is busy") }
-    await T("yield curve", { try await Economy.yields() }) { c in (c.now.points.count == 11 && c.month != nil && c.year != nil, "\(c.now.day) \(c.now.points.map { "\($0.label) \($0.rate)" }.joined(separator: " ")) | \(c.month?.day ?? "-") \(c.year?.day ?? "-")") }
+    await T("yield curve", { try await Economy.yields() }) { c in
+        let rates = c.now.points.map { "\($0.label) \($0.rate)" }.joined(separator: " "), month = c.month?.day ?? "-", year = c.year?.day ?? "-"
+        return (c.now.points.count == 11 && c.month != nil && c.year != nil, "\(c.now.day) \(rates) | \(month) \(year)")
+    }
     await T("earnings calendar", { try await Economy.reports() }) { ($0.count > 3, "\($0.count), \($0.prefix(4).map { "\($0.day) \($0.ticker)" }.joined(separator: ", "))") }
     await T("new listings", { try await Economy.listings() }) { (!$0.isEmpty, "\($0.count), \($0.first?.name ?? "")") }
     for t in ["BTCUSD", "SOLUSD", "DOGE-USD", "ADA-USD"] {
